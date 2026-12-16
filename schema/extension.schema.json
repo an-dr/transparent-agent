@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/an-dr/transparent-agent/main/schema/extension.schema.json",
+  "title": "Transparent Agent extension",
+  "description": "What a workflow or a tool adds about the work: a file .transparent-agent/progress.<name>.json that the progress file lists. Any other field is for readers that know the extension.",
+  "type": "object",
+  "required": [
+    "title"
+  ],
+  "properties": {
+    "title": {
+      "description": "A heading for a person.",
+      "$ref": "#/$defs/line"
+    },
+    "items": {
+      "description": "Lines that any reader can show under the heading.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/item"
+      }
+    },
+    "keep": {
+      "description": "Whether the file outlives the work; then its owner deletes it.",
+      "type": "boolean"
+    }
+  },
+  "$defs": {
+    "item": {
+      "description": "One line, or one line under a label.",
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "$ref": "#/$defs/line"
+      },
+      "else": {
+        "type": "object",
+        "required": [
+          "label",
+          "text"
+        ],
+        "properties": {
+          "label": {
+            "$ref": "#/$defs/line"
+          },
+          "text": {
+            "$ref": "#/$defs/line"
+          }
+        }
+      }
+    },
+    "line": {
+      "description": "One line of text that is not blank.",
+      "type": "string",
+      "pattern": "^[^\\n]*\\S[^\\n]*$"
+    }
+  }
+}

@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/an-dr/transparent-agent/main/schema/progress.schema.json",
+  "title": "Transparent Agent progress file",
+  "description": "What an AI agent is doing in a workspace: the file .transparent-agent/progress.json, format 1. Fields this schema does not name are allowed, and readers ignore them.",
+  "type": "object",
+  "required": [
+    "format",
+    "task",
+    "state",
+    "updatedAt"
+  ],
+  "properties": {
+    "format": {
+      "description": "Version of the standard's format.",
+      "const": 1
+    },
+    "task": {
+      "description": "The work in one line.",
+      "$ref": "#/$defs/line"
+    },
+    "doneWhen": {
+      "description": "What will be true when the work is finished, in one line.",
+      "$ref": "#/$defs/line"
+    },
+    "state": {
+      "description": "`waiting` when the agent cannot continue without a person.",
+      "enum": [
+        "working",
+        "waiting"
+      ]
+    },
+    "updatedAt": {
+      "description": "When the file was last written.",
+      "$ref": "#/$defs/time"
+    },
+    "startedAt": {
+      "description": "When the work began.",
+      "$ref": "#/$defs/time"
+    },
+    "agent": {
+      "description": "The tool doing the work, as its users know it.",
+      "$ref": "#/$defs/line"
+    },
+    "plan": {
+      "description": "The parts of the work in order, at most one of them current.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/line"
+          },
+          "state": {
+            "enum": [
+              "done",
+              "current",
+              "next"
+            ]
+          }
+        }
+      },
+      "contains": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "const": "current"
+          }
+        }
+      },
+      "minContains": 0,
+      "maxContains": 1
+    },
+    "step": {
+      "description": "What is happening now, in one line.",
+      "$ref": "#/$defs/line"
+    },
+    "waitingFor": {
+      "description": "What the person must answer or do. Filled only, and always, when waiting.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/line"
+      }
+    },
+    "decisions": {
+      "description": "Choices the agent made that the person may object to, one line each.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/line"
+      }
+    },
+    "extensions": {
+      "description": "Names of the extensions to read, in the order to show them: progress.<name>.json beside this file.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      }
+    }
+  },
+  "if": {
+    "required": [
+      "state"
+    ],
+    "properties": {
+      "state": {
+        "const": "waiting"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "waitingFor"
+    ],
+    "properties": {
+      "waitingFor": {
+        "minItems": 1
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "waitingFor": {
+        "maxItems": 0
+      }
+    }
+  },
+  "$defs": {
+    "line": {
+      "description": "One line of text that is not blank.",
+      "type": "string",
+      "pattern": "^[^\\n]*\\S[^\\n]*$"
+    },
+    "time": {
+      "description": "RFC 3339 in UTC, such as 2026-12-15T16:20:00Z.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|\\+00:00)$"
+    }
+  }
+}

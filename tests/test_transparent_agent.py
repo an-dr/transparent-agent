@@ -1,0 +1,349 @@
+"""Runs the script as an agent does, in temporary folders.
+
+Run with `python -m unittest discover -s tests`.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import cases
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "plugins/transparent-agent/skills/transparent-agent/scripts/transparent_agent.py"
+
+
+class TransparentAgent(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name).resolve()
+        self.progress = self.folder / ".transparent-agent/progress.json"
+        self.agents = self.folder / "AGENTS.md"
+        # The temporary folder must not count as part of a repository around it.
+        self.environment = {**os.environ, "GIT_CEILING_DIRECTORIES": str(self.folder.parent)}
+
+    def run_script(self, *arguments, code=0):
+        done = subprocess.run(
+            [sys.executable, str(SCRIPT), *arguments],
+            cwd=self.folder,
+            env=self.environment,
+            capture_output=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+        return done.stdout + done.stderr
+
+    def git(self, *arguments):
+        subprocess.run(["git", *arguments], cwd=self.folder, check=True, capture_output=True)
+
+    def read(self):
+        return json.loads(self.progress.read_text(encoding="utf-8"))
+
+    def test_work_is_reported_from_start_to_finish_in_any_folder(self):
+        self.run_script("start", "--task", "Sort pictures", "--agent", "Tester",
+                        "--done-when", "All sorted", "--plan", "Read", "Sort", "Check",
+                        "--step", "Listing")
+        self.assertEqual((self.read()["doneWhen"], self.read()["step"]), ("All sorted", "Listing"))
+        self.assertIn("No problems", self.run_script("check"))
+
+        self.run_script("update", "--next")
+        self.assertEqual(self.states(), {"Read": "done", "Sort": "current", "Check": "next"})
+        self.assertNotIn("step", self.read())
+        self.run_script("decide", "Copy instead of move")
+        self.assertEqual(self.read()["decisions"], ["Copy instead of move"])
+        self.run_script("decide", code=1)
+        self.run_script("decide", "A", "B", "--replace")
+        self.run_script("decide", "C")
+        self.assertEqual(self.read()["decisions"], ["A", "B", "C"])
+        self.run_script("decide", "--replace")
+        self.assertEqual(self.read()["decisions"], [])
+
+        line = self.run_script("wait", "Which folder?")
+        self.assertEqual(
+            line.strip(), "Tester: Sort pictures; Sort (2 of 3); waiting for you: Which folder?"
+        )
+        self.assertEqual(self.read()["state"], "waiting")
+        self.run_script("update", "--plan", "Sort again", "Report")
+        self.assertNotIn("waitingFor", self.read())
+        self.assertEqual(
+            self.states(), {"Read": "done", "Sort again": "current", "Report": "next"}
+        )
+        self.run_script("update", "--next")
+        self.run_script("update", "--next")
+        self.assertIn("no part left", self.run_script("update", "--next", code=1))
+
+        self.run_script("finish")
+        self.assertFalse(self.progress.exists())
+        self.assertFalse(self.agents.exists())
+        self.assertIn("No work", self.run_script("status"))
+
+    def extension(self, name):
+        return self.progress.parent / f"progress.{name}.json"
+
+    def test_a_plan_can_be_told_with_what_is_done_and_go_back(self):
+        self.run_script("start", "--task", "Work", "--done", "A", "B", "--plan", "C", "D")
+        self.assertEqual(self.states(), {"A": "done", "B": "done", "C": "current", "D": "next"})
+        self.run_script("update", "--done", "A", "--plan", "B", "C", "D")
+        self.assertEqual(self.states(), {"A": "done", "B": "current", "C": "next", "D": "next"})
+        self.run_script("update", "--done", "--plan", "A", "--task", "Again", "--done-when", "Good")
+        self.assertEqual(self.states(), {"A": "current"})
+        self.assertEqual((self.read()["task"], self.read()["doneWhen"]), ("Again", "Good"))
+        self.run_script("update", "--done", "A", code=1)
+
+    def states(self):
+        return {part["name"]: part["state"] for part in self.read()["plan"]}
+
+    def test_another_agent_takes_the_work_over(self):
+        self.run_script("take-over", "--agent", "Second", code=1)
+        self.run_script("start", "--task", "Work", "--agent", "First", "--plan", "A", "B")
+        self.run_script("decide", "Copy")
+        self.run_script("wait", "Which?")
+        before = self.read()
+        self.assertIn("Decided: Copy", self.run_script("take-over", "--agent", "Second"))
+        after = self.read()
+        self.assertEqual(after.pop("agent"), "Second")
+        for progress in (before, after):
+            progress.pop("updatedAt")
+        before.pop("agent")
+        self.assertEqual(after, before)
+
+    def test_a_workflow_shows_its_own_and_keeps_its_further_data(self):
+        self.run_script("extend", "my-flow", "--title", "Mine", code=1)
+        self.run_script("start", "--task", "Work")
+        self.run_script("extend", "my-flow", "--title", "Mine", "--items", "one", "two")
+        mine = self.extension("my-flow")
+        self.assertEqual(self.read()["extensions"], ["my-flow"])
+        self.assertEqual(json.loads(mine.read_text("utf-8")), {"title": "Mine", "items": ["one", "two"]})
+        mine.write_text('{"title": "Mine", "level": 3}', encoding="utf-8")
+        self.run_script("extend", "my-flow", "--items", "three")
+        self.assertEqual(
+            json.loads(mine.read_text("utf-8")), {"title": "Mine", "level": 3, "items": ["three"]}
+        )
+        self.run_script("extend", "my-flow", "--labelled", "Next", "four", "--labelled", "Next", "five")
+        self.assertEqual(
+            json.loads(mine.read_text("utf-8"))["items"],
+            [{"label": "Next", "text": "four"}, {"label": "Next", "text": "five"}],
+        )
+        self.assertEqual(self.read()["extensions"], ["my-flow"])
+        self.run_script("update", "--step", "More")
+        self.assertEqual(self.read()["extensions"], ["my-flow"])
+        self.assertIn("No problems", self.run_script("check"))
+        for name in ("new", "My Flow", "../progress", "my.flow"):
+            self.run_script("extend", name, "--items", "a line", code=1)
+        self.assertEqual(set(self.progress.parent.iterdir()), {mine, self.progress})
+
+    def test_the_list_and_the_files_must_agree(self):
+        self.run_script("start", "--task", "Work")
+        self.run_script("extend", "my-flow", "--title", "Mine")
+        self.extension("my-flow").rename(self.extension("other"))
+        found = self.run_script("check", code=1)
+        self.assertIn("lists the extension my-flow", found)
+        self.assertIn("progress.other.json is not listed", found)
+
+    def test_extensions_end_with_the_work_unless_their_owner_keeps_them(self):
+        for end in (["finish"], ["start", "--task", "Second", "--replace"]):
+            self.run_script("start", "--task", "First", "--replace")
+            self.run_script("extend", "shown", "--title", "Shown")
+            texts = {"state": '{"title": "State", "keep": true}', "broken": "{"}
+            for name, text in texts.items():
+                self.extension(name).write_text(text, encoding="utf-8")
+            self.assertIn("broken.json cannot be read", self.run_script("check", code=1))
+            self.run_script(*end)
+            self.assertFalse(self.extension("shown").exists())
+            for name, text in texts.items():
+                self.assertEqual(self.extension(name).read_text("utf-8"), text)
+        self.assertEqual(self.read()["extensions"], ["broken", "state"])
+
+    def test_agents_md_can_be_left_alone(self):
+        self.run_script("start", "--task", "Work", "--no-section")
+        self.assertFalse(self.agents.exists())
+        self.assertIn("No problems", self.run_script("check"))
+        self.run_script("finish")
+
+    def test_waiting_work_does_not_go_stale(self):
+        self.run_script("start", "--task", "First")
+        self.run_script("wait", "Which?")
+        old = {**self.read(), "updatedAt": "2020-01-01T00:00:00Z"}
+        self.progress.write_text(json.dumps(old), encoding="utf-8")
+        self.assertIn("No problems", self.run_script("check"))
+        self.run_script("start", "--task", "Second", code=1)
+
+    def test_other_work_is_not_replaced_unless_asked_or_stale(self):
+        self.run_script("start", "--task", "First")
+        self.assertIn("First", self.run_script("start", "--task", "Second", code=1))
+        self.assertEqual(self.read()["task"], "First")
+        self.run_script("start", "--task", "Second", "--replace")
+        self.assertEqual(self.read()["task"], "Second")
+
+        old = {**self.read(), "updatedAt": "2020-01-01T00:00:00Z"}
+        self.progress.write_text(json.dumps(old), encoding="utf-8")
+        self.assertIn("stale", self.run_script("check", code=1))
+        self.run_script("start", "--task", "Third")
+        self.assertEqual(self.read()["task"], "Third")
+
+    def test_a_file_that_is_not_of_the_standard_is_never_touched(self):
+        self.progress.parent.mkdir()
+        for text in ('{"done": 3}', "[]", "{", '{"format": "mine"}'):
+            self.progress.write_text(text, encoding="utf-8")
+            self.run_script("start", "--task", "Work", "--replace", code=1)
+            self.run_script("finish", code=1)
+            self.assertEqual(self.progress.read_text(encoding="utf-8"), text)
+            self.assertFalse(self.agents.exists())
+
+    def test_finish_leaves_no_folder_behind(self):
+        self.run_script("start", "--task", "Work")
+        self.run_script("extend", "my-flow", "--title", "Mine")
+        self.run_script("finish")
+        self.assertFalse(self.progress.parent.exists())
+
+    def test_the_rest_of_agents_md_keeps_its_bytes(self):
+        for text in (b"# Rules\n", b"# Rules\r\n\r\nBe kind.\r\n", "# Régles\n\n\n".encode()):
+            self.agents.write_bytes(text)
+            self.run_script("start", "--task", "Work")
+            self.assertTrue(self.agents.read_bytes().startswith(text))
+            self.run_script("finish")
+            self.assertEqual(self.agents.read_bytes(), text)
+
+    def test_broken_markers_stop_the_start_before_anything_is_written(self):
+        text = "<!-- ai-section:begin id=ai-progress mode=temporary -->\nmine\n"
+        self.agents.write_text(text, encoding="utf-8")
+        self.run_script("start", "--task", "Work", code=1)
+        self.assertEqual(self.agents.read_text(encoding="utf-8"), text)
+        self.assertFalse(self.progress.exists())
+
+    def test_git_ignores_the_progress_file_and_a_commit_of_the_section_is_found(self):
+        self.git("init", "-q")
+        (self.folder / "inner").mkdir()
+        for where in (".", "inner"):
+            self.run_script("start", "--task", "Work", "--workspace", where)
+            self.git("check-ignore", "-q", f"{where}/.transparent-agent/progress.json")
+            self.run_script("extend", "my-flow", "--title", "Mine", "--workspace", where)
+            self.git("check-ignore", "-q", f"{where}/.transparent-agent/progress.my-flow.json")
+            self.run_script("finish", "--workspace", where)
+        self.run_script("start", "--task", "Work")
+        self.git("add", "AGENTS.md")
+        self.assertIn("staged", self.run_script("check", code=1))
+
+    def test_the_workspace_is_the_whole_working_tree(self):
+        self.git("init", "-q")
+        (self.folder / "deep").mkdir()
+        done = subprocess.run(
+            [sys.executable, str(SCRIPT), "start", "--task", "Work"],
+            cwd=self.folder / "deep",
+            env=self.environment,
+            capture_output=True,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(self.progress.exists())
+
+    def test_check_names_each_broken_field(self):
+        self.progress.parent.mkdir()
+        for broken, named in (
+            ("{", "cannot be read"),
+            ('{"format": 2}', "format 2"),
+            ('{"format": 1, "state": "waiting", "updatedAt": "today"}', "waitingFor"),
+            ('{"format": 1, "plan": [{"name": "A"}]}', "`plan`"),
+        ):
+            self.progress.write_text(broken, encoding="utf-8")
+            self.assertIn(named, self.run_script("check", code=1))
+            self.run_script("update", code=1)
+            self.assertEqual(self.progress.read_text(encoding="utf-8"), broken)
+
+    def test_the_script_accepts_exactly_the_valid_files(self):
+        self.progress.parent.mkdir()
+        for name, value, valid in cases.PROGRESS:
+            self.progress.write_text(json.dumps(value), encoding="utf-8")
+            with self.subTest(name):
+                self.run_script("status", code=0 if valid else 1)
+
+    def test_the_script_accepts_exactly_the_valid_extensions(self):
+        self.run_script("start", "--task", "Work")
+        self.run_script("extend", "example", "--title", "Example")
+        for name, value, valid in cases.EXTENSION:
+            self.extension("example").write_text(json.dumps(value), encoding="utf-8")
+            with self.subTest(name):
+                self.run_script("check", code=0 if valid else 1)
+
+
+class Version(unittest.TestCase):
+    def test_the_specification_and_the_changelog_name_the_same(self):
+        version = re.search(r"\*\*Version:\*\* (\S+)", read("SPECIFICATION.md")).group(1)
+        self.assertIn(f"## [{version}]", read("CHANGELOG.md"))
+
+    def test_the_skill_its_plugin_and_the_changelog_name_the_same(self):
+        version = json.loads(read("plugins/transparent-agent/plugin.json"))["version"]
+        self.assertIn(f'version: "{version}"', read(SCRIPT.parent.parent / "SKILL.md"))
+        self.assertIn(f"## [skill-v{version}]", read("CHANGELOG.md"))
+
+
+class Schema(unittest.TestCase):
+    def test_it_accepts_exactly_the_valid_files(self):
+        for kind, files in (("progress", cases.PROGRESS), ("extension", cases.EXTENSION)):
+            schema = json.loads(read(f"schema/{kind}.schema.json"))
+            for name, value, valid in files:
+                with self.subTest(f"{kind}: {name}"):
+                    self.assertEqual(matches(value, schema, schema), valid)
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def matches(value, schema, root):
+    """Whether the value fits, for the few JSON Schema keywords the schema uses.
+
+    Python has no validator of its own, and these tests need nothing installed.
+    An unknown keyword fails, so that the schema cannot outgrow this silently.
+    """
+    types = {"object": dict, "array": list, "string": str, "integer": int, "boolean": bool}
+    for keyword, rule in schema.items():
+        if keyword in ("$schema", "$id", "$defs", "title", "description", "format", "then", "else",
+                       "minContains", "maxContains"):
+            fits = True
+        elif keyword == "$ref":
+            fits = matches(value, root["$defs"][rule.removeprefix("#/$defs/")], root)
+        elif keyword == "type":
+            fits = isinstance(value, types[rule]) and isinstance(value, bool) == (rule == "boolean")
+        elif keyword == "const":
+            fits = value == rule
+        elif keyword == "enum":
+            fits = value in rule
+        elif keyword == "required":
+            fits = not isinstance(value, dict) or all(name in value for name in rule)
+        elif keyword == "properties":
+            fits = not isinstance(value, dict) or all(
+                matches(value[name], inner, root) for name, inner in rule.items() if name in value
+            )
+        elif keyword == "items":
+            fits = not isinstance(value, list) or all(matches(item, rule, root) for item in value)
+        elif keyword == "contains":
+            found = [matches(item, rule, root) for item in value] if isinstance(value, list) else []
+            fits = schema["minContains"] <= sum(found) <= schema["maxContains"]
+        elif keyword == "uniqueItems":
+            fits = not isinstance(value, list) or len(set(value)) == len(value)
+        elif keyword == "minItems":
+            fits = not isinstance(value, list) or len(value) >= rule
+        elif keyword == "maxItems":
+            fits = not isinstance(value, list) or len(value) <= rule
+        elif keyword == "minimum":
+            fits = not isinstance(value, int) or value >= rule
+        elif keyword == "pattern":
+            fits = not isinstance(value, str) or re.search(rule, value) is not None
+        elif keyword == "if":
+            branch = schema["then"] if matches(value, rule, root) else schema["else"]
+            fits = matches(value, branch, root)
+        else:
+            raise AssertionError(f"teach this test the keyword {keyword}")
+        if not fits:
+            return False
+    return True
+
+
+if __name__ == "__main__":
+    unittest.main()

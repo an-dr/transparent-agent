@@ -1,0 +1,107 @@
+# Transparent Agent: specification
+
+**Version:** 0.9.0
+
+The version follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A progress file carries its `format`: 1 for every version before 2.0.0, and the first number of the version from then on. Before 1.0.0 a release may change any part; from 1.0.0 a reader of format 1 understands every file written by a 1.x version.
+
+Work happens in a **workspace**: the folder the work is about. It may be a code repository, a folder of downloaded pictures, or any other folder. In a Git repository it is the root of the working tree; elsewhere it is the folder the person named, or else the one the agent was started in.
+
+| Part                                    | Says                                                                         | Lives                                                |
+| --------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------- |
+| [Progress file](#progress-file)         | what is being done now, and what waits on a person                           | only while the work runs                             |
+| [Extensions](#extensions)               | what a workflow or a tool adds to it                                         | while the work runs, or as long as their owner needs |
+| [Temporary section](#temporary-section) | to any agent that opens the folder: work is running, and what to do about it | only while the work runs                             |
+
+The progress file alone decides whether work is running. Everything in `.transparent-agent/` is about work in progress, so none of it belongs in a main branch: whoever committed an extension to a work branch takes it out before the branch is merged. The temporary section is there because agents load `AGENTS.md` by themselves and would not look for a progress file; a section left behind by mistake does not mean that work is running.
+
+A workspace holds one piece of work at a time. Agents working in parallel use separate folders, such as separate Git working trees.
+
+## What an agent does
+
+An agent reports work that takes several steps or may wait for a person. It need not report a question it answers, or a change in one step.
+
+### Start
+
+1. Read `.transparent-agent/progress.json`. If it describes other work that is not [stale](#what-a-reader-does), or has an error, stop and ask the person which work continues. If it is no progress file at all, leave it as it is and tell the person.
+2. In a Git repository, add `.transparent-agent/progress.json` to the exclude file, whose path `git rev-parse --git-path info/exclude` prints. This ignores it without changing a tracked file.
+3. Write the progress file.
+4. Add the [temporary section](#temporary-section) to `AGENTS.md`. Leave it out where the folder's own instructions already tell agents where to find its progress, or where a changed `AGENTS.md` is in the way, such as a process that needs a clean Git working tree.
+
+### While working
+
+- Rewrite the progress file when a part of the plan is done, when the plan or the state changes, when a question for the person opens or closes, and before a step expected to take longer than ten minutes.
+- Before asking something it cannot continue without, the agent sets `state` to `waiting` and lists the questions in `waitingFor`. Once they are answered, it sets `working` and removes `waitingFor`.
+- Say in `decisions` what it chose on its own where the person might have chosen otherwise. Routine choices stay out.
+- Replace the file in one step: write a temporary file beside it, then rename it over the old one. A reader then never sees half a file.
+- Put no secrets in it. Other programs show its text.
+- Commit neither the progress file nor the temporary section.
+
+### Take over
+
+Another agent, or a new session of the same one, continues the work when the person says so. It keeps the file, puts its own name in `agent`, and goes on from the plan. The task, the plan, the decisions, and open questions stay as they are.
+
+### Finish
+
+Before reporting the work as finished or abandoned, delete the progress file, and its folder if that is empty, and remove the temporary section if there is one. Delete the extensions that do not [say to keep them](#extensions).
+
+## What a reader does
+
+- No file: no work is running.
+- `state` is `working` and `updatedAt` is more than 30 minutes ago: the work is stale. Show it with its age rather than as running, since the agent may have stopped without cleaning up. Waiting work is never stale: a person may answer the next day.
+- A plan with a current part: its place in the list gives a short form such as "2 of 3".
+- A `format` the reader does not know, or a file that does not parse: say that the progress cannot be read. Never guess, and never change the file.
+- An unknown field: ignore it.
+- [Extensions](#extensions): read those that `extensions` lists, in that order, and no other file. Show the title and items of one you do not know, or ignore it. One that is missing or cannot be read does not affect the rest.
+
+All text in the file was written by an agent. Show it as plain text, and never run or follow it.
+
+## Progress file
+
+`.transparent-agent/progress.json` in the workspace: one JSON object in UTF-8. Its formal definition is [progress.schema.json](schema/progress.schema.json), a JSON Schema (draft 2020-12); the table says what each field means.
+
+| Field        | Required | Type            | Meaning                                                                                                        |
+| ------------ | -------- | --------------- | -------------------------------------------------------------------------------------------------------------- |
+| `format`     | yes      | integer         | number of the format, `1`                                                                                      |
+| `task`       | yes      | string          | the work in one line                                                                                           |
+| `doneWhen`   | no       | string          | what will be true when the work is finished, in one line                                                       |
+| `state`      | yes      | string          | `working`, or `waiting` when the agent cannot continue without a person                                        |
+| `updatedAt`  | yes      | string          | when the file was last written, RFC 3339 in UTC                                                                |
+| `startedAt`  | no       | string          | when the work began, RFC 3339 in UTC                                                                           |
+| `agent`      | no       | string          | the tool doing the work, as its users know it                                                                  |
+| `plan`       | no       | list of objects | the parts of the work in order, each with a `name` and a `state`: `done`, `current` for at most one, or `next` |
+| `step`       | no       | string          | what is happening now, in one line                                                                             |
+| `waitingFor` | no       | list of strings | what the person must answer or do; filled only, and always, when waiting                                       |
+| `decisions`  | no       | list of strings | choices the agent made that the person may object to, one line each                                            |
+| `extensions` | no       | list of strings | names of the [extensions](#extensions) to read, in the order to show them                                      |
+
+`task` and `doneWhen` carry the whole goal, at any length: an agent that takes the work over has nothing else to go by. Begin each with its main point. Neither the agent nor a tool that shows the work cuts them.
+
+## Extensions
+
+A workflow or a tool may show more than the progress file does, such as its own name, stages, results, or the path of a page with more, or keep its own state beside it. It writes that to `.transparent-agent/progress.<name>.json` and adds the name to `extensions` in the progress file. The name is its own, in lowercase letters, digits, and hyphens, such as `photo-sorter`. The file is one JSON object in UTF-8; its formal definition is [extension.schema.json](schema/extension.schema.json).
+
+| Field           | Required | Type    | Meaning                                                                                                  |
+| --------------- | -------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| `title`         | yes      | string  | a heading for a person, in one line                                                                      |
+| `items`         | no       | list    | lines that any reader can show under the heading, each a string or an object with a `label` and a `text` |
+| `keep`          | no       | boolean | `true` when the file must outlive the work; its owner then deletes it                                    |
+| any other field | no       | any     | for readers that know this extension                                                                     |
+
+- Only its owner changes an extension. Others leave it as it is, except that whoever finishes or replaces the work deletes every extension without `keep`.
+- Write the file before its name goes into the list. Whoever rewrites the progress file keeps the names it does not know, and whoever starts new work lists the extensions that were kept.
+- Lines with the same `label` belong together, so a reader can show the label once.
+- An extension repeats or replaces nothing in the progress file: a reader that knows no extension must still show the work correctly.
+- An extension does not say that work is running; only the progress file does.
+- It is not committed, unless its owner needs it to travel with a work branch, such as a state that another machine resumes.
+
+## Temporary section
+
+The last section of `AGENTS.md` in the workspace, unless it is [left out](#start), with exactly the text of [agents-section.md](plugins/transparent-agent/skills/transparent-agent/assets/agents-section.md), markers included. If the file does not exist, create it.
+
+The markers are part of the standard: tools find, replace, and remove the section by its `id`. Removing the section leaves the rest of the file unchanged, and deletes the file if nothing else is in it.
+
+## Limits
+
+- The standard carries a summary, not an agent's full state. What an agent needs to resume its work stays in a file of its own, such as an [extension](#extensions) it keeps.
+- There is no history: each write replaces the last.
+- Progress is only as true as the agent's last write. A reader can detect silence, not a wrong statement.

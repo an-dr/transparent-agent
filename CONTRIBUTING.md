@@ -1,0 +1,45 @@
+# Contributing
+
+The [specification](SPECIFICATION.md) is the authority. The schemas, the text of the `AGENTS.md` section, the script, and the skill say the same thing in their own form, so change them together with it.
+
+## Check
+
+```sh
+python -m unittest discover -s tests
+```
+
+It needs Python 3.9 or later, Git, and nothing else.
+
+## Versions
+
+The standard and the skill each have their own version, by [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+| Version of   | Written in                                                                                | Tag                |
+| ------------ | ----------------------------------------------------------------------------------------- | ------------------ |
+| the standard | `SPECIFICATION.md`                                                                        | `v<version>`       |
+| the skill    | `plugins/transparent-agent/plugin.json`, and `metadata.version` in the skill's `SKILL.md` | `skill-v<version>` |
+
+Which number of the standard's version a change raises:
+
+| Change                                                                             | From 1.0.0 on                      | Before 1.0.0  |
+| ---------------------------------------------------------------------------------- | ---------------------------------- | ------------- |
+| An existing reader would misread the file, or an existing agent would break a rule | first number, and `format` with it | second number |
+| Something new that existing readers may ignore, such as an optional field          | second number                      | second number |
+| Wording                                                                            | third number                       | third number  |
+
+## Release
+
+A release is made by tagging: there is no other step, and the badges in the README show the latest tags.
+
+1. Set the version, and give it a dated entry in `CHANGELOG.md`, where an entry of the skill is named `skill-v<version>`.
+2. Commit that to `main`.
+3. Tag the commit and push the tag:
+
+   ```sh
+   git tag -a v0.9.0 -m "Transparent Agent 0.9.0"
+   git push origin v0.9.0
+   ```
+
+   For the skill, the tag is `skill-v1.0.0`.
+
+The plugin is installed by copying its skill, so nothing in `plugins/transparent-agent/skills/` may link out of it except to a full URL.

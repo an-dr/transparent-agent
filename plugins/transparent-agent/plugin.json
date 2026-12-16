@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "transparent-agent",
+  "version": "1.0.0",
+  "description": "Report an agent's work in any folder so that people and tools can follow it, by the Transparent Agent standard.",
+  "author": { "name": "Andrei Gramakov" },
+  "homepage": "https://github.com/an-dr/transparent-agent",
+  "repository": "https://github.com/an-dr/transparent-agent",
+  "license": "MIT",
+  "keywords": ["progress", "status", "agents-md"]
+}
