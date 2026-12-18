@@ -56,11 +56,13 @@ class TransparentAgent(unittest.TestCase):
         self.assertEqual(self.states(), {"Read": "done", "Sort": "current", "Check": "next"})
         self.assertNotIn("step", self.read())
         self.run_script("decide", "Copy instead of move")
-        self.assertEqual(self.read()["decisions"], ["Copy instead of move"])
+        decision = self.read()["decisions"][0]
+        self.assertEqual((decision["text"], decision["agent"]), ("Copy instead of move", "Tester"))
+        self.assertRegex(decision["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.run_script("decide", code=1)
         self.run_script("decide", "A", "B", "--replace")
         self.run_script("decide", "C")
-        self.assertEqual(self.read()["decisions"], ["A", "B", "C"])
+        self.assertEqual([made["text"] for made in self.read()["decisions"]], ["A", "B", "C"])
         self.run_script("decide", "--replace")
         self.assertEqual(self.read()["decisions"], [])
 
@@ -79,9 +81,44 @@ class TransparentAgent(unittest.TestCase):
         self.assertIn("no part left", self.run_script("update", "--next", code=1))
 
         self.run_script("finish")
-        self.assertFalse(self.progress.exists())
+        self.assertEqual(self.read()["state"], "finished")
+        self.assertIn("finishedAt", self.read())
+        self.assertTrue(self.page.exists())
         self.assertFalse(self.agents.exists())
+        self.assertIn("finished at", self.run_script("status"))
+        self.assertIn("No problems", self.run_script("check"))
+        self.assertIn("finished", self.run_script("update", "--next", code=1))
+        self.assertIn("clear", self.run_script("start", "--task", "Other", code=1))
+        self.run_script("clear")
+        self.assertFalse(self.progress.parent.exists())
         self.assertIn("No work", self.run_script("status"))
+
+    @property
+    def page(self):
+        return self.progress.parent / "progress.html"
+
+    def test_finished_work_is_kept_until_cleared_and_can_be_taken_up_again(self):
+        self.run_script("start", "--task", "Work", "--plan", "A", "--done-when", "One", "Two")
+        self.assertEqual(self.read()["doneWhen"], ["One", "Two"])
+        self.assertIn("not finished", self.run_script("clear", code=1))
+        self.run_script("wait", "Which?")
+        self.run_script("finish")
+        self.assertNotIn("waitingFor", self.read())
+        self.run_script("take-over", "--agent", "Other")
+        self.assertEqual((self.read()["state"], self.read()["agent"]), ("working", "Other"))
+        self.assertNotIn("finishedAt", self.read())
+        self.run_script("finish")
+        self.run_script("start", "--task", "New", "--replace")
+        self.assertEqual(self.read()["task"], "New")
+
+    def test_the_page_is_put_beside_the_progress_and_kept_as_the_skill_has_it(self):
+        self.run_script("start", "--task", "Work")
+        page = (SCRIPT.parent.parent / "assets" / "progress.html").read_bytes()
+        self.assertEqual(self.page.read_bytes(), page)
+        self.page.write_bytes(b"mine")
+        self.assertIn("progress.html", self.run_script("check", code=1))
+        self.run_script("update")
+        self.assertEqual(self.page.read_bytes(), page)
 
     def extension(self, name):
         return self.progress.parent / f"progress.{name}.json"
@@ -136,7 +173,7 @@ class TransparentAgent(unittest.TestCase):
         self.assertIn("No problems", self.run_script("check"))
         for name in ("new", "My Flow", "../progress", "my.flow"):
             self.run_script("extend", name, "--items", "a line", code=1)
-        self.assertEqual(set(self.progress.parent.iterdir()), {mine, self.progress})
+        self.assertEqual(set(self.progress.parent.iterdir()), {mine, self.progress, self.page})
 
     def test_the_list_and_the_files_must_agree(self):
         self.run_script("start", "--task", "Work")
@@ -155,6 +192,9 @@ class TransparentAgent(unittest.TestCase):
                 self.extension(name).write_text(text, encoding="utf-8")
             self.assertIn("broken.json cannot be read", self.run_script("check", code=1))
             self.run_script(*end)
+            if end == ["finish"]:
+                self.assertTrue(self.extension("shown").exists())
+                self.run_script("clear")
             self.assertFalse(self.extension("shown").exists())
             for name, text in texts.items():
                 self.assertEqual(self.extension(name).read_text("utf-8"), text)
@@ -196,10 +236,11 @@ class TransparentAgent(unittest.TestCase):
             self.assertEqual(self.progress.read_text(encoding="utf-8"), text)
             self.assertFalse(self.agents.exists())
 
-    def test_finish_leaves_no_folder_behind(self):
+    def test_clear_leaves_no_folder_behind(self):
         self.run_script("start", "--task", "Work")
         self.run_script("extend", "my-flow", "--title", "Mine")
         self.run_script("finish")
+        self.run_script("clear")
         self.assertFalse(self.progress.parent.exists())
 
     def test_the_rest_of_agents_md_keeps_its_bytes(self):
@@ -209,6 +250,7 @@ class TransparentAgent(unittest.TestCase):
             self.assertTrue(self.agents.read_bytes().startswith(text))
             self.run_script("finish")
             self.assertEqual(self.agents.read_bytes(), text)
+            self.run_script("clear")
 
     def test_broken_markers_stop_the_start_before_anything_is_written(self):
         text = "<!-- ai-section:begin id=ai-progress mode=temporary -->\nmine\n"
@@ -225,7 +267,9 @@ class TransparentAgent(unittest.TestCase):
             self.git("check-ignore", "-q", f"{where}/.transparent-agent/progress.json")
             self.run_script("extend", "my-flow", "--title", "Mine", "--workspace", where)
             self.git("check-ignore", "-q", f"{where}/.transparent-agent/progress.my-flow.json")
+            self.git("check-ignore", "-q", f"{where}/.transparent-agent/progress.html")
             self.run_script("finish", "--workspace", where)
+            self.run_script("clear", "--workspace", where)
         self.run_script("start", "--task", "Work")
         self.git("add", "AGENTS.md")
         self.assertIn("staged", self.run_script("check", code=1))
@@ -335,6 +379,8 @@ def matches(value, schema, root):
             fits = not isinstance(value, int) or value >= rule
         elif keyword == "pattern":
             fits = not isinstance(value, str) or re.search(rule, value) is not None
+        elif keyword == "anyOf":
+            fits = any(matches(value, inner, root) for inner in rule)
         elif keyword == "if":
             branch = schema["then"] if matches(value, rule, root) else schema["else"]
             fits = matches(value, branch, root)

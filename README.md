@@ -18,10 +18,13 @@ While it works, the agent keeps `.transparent-agent/progress.json` up to date:
 | what happens now               | 120 of 400 pictures                                      |
 | **what it waits for from you** | Where do pictures without a main colour go?              |
 | what it decided on its own     | Copying instead of moving, so the originals stay         |
+| when, and which agent, decided | 2026-12-15 16:30, Claude Code                            |
 
 Besides the number of the format, only the task, whether the agent works or waits, and the time of the last update are required. It is a summary for others, not the agent's memory or a log.
 
-The agent also adds a short section to `AGENTS.md`, so that other agents that open the folder know about the work. When the work ends, it removes the section and the file.
+The agent also adds a short section to `AGENTS.md`, so that other agents that open the folder know about the work. When the work ends, it removes the section and marks the work finished, but keeps the file: you read the results, build on them, or object to a decision. It deletes the file only once you agree.
+
+**Open `.transparent-agent/progress.html` in a browser** to follow the work: the agent puts this page beside the progress file, and it updates by itself as the file changes. Opened from disk, it asks you once to pick the `.transparent-agent` folder; served by any local web server, it needs nothing.
 
 **The format is extensible.** A workflow or a tool with more to show, such as its own stages or results, adds a file of its own, `.transparent-agent/progress.<name>.json`, and lists it in the progress file. Every reader can display the file's title and lines, and a reader that knows the workflow can use any further data in it. See [extensions](SPECIFICATION.md#extensions).
 
@@ -50,8 +53,10 @@ The watcher prints the progress each time the agent changes it:
 ```text
 01:08:13 ─────────────────────────────────────────────────────────────
 Claude Code: Sort the pictures by colour
-  Done when  Every picture is in a folder named after its main colour
-  Now        120 of 400 pictures
+  Now  120 of 400 pictures
+
+DONE WHEN
+  - Every picture is in a folder named after its main colour
 
 WAITING FOR YOU
   Where do pictures without a main colour go?
@@ -62,7 +67,7 @@ PLAN  2/3
   · Remove duplicates
 
 DECIDED
-  - Copying instead of moving, so the originals stay
+  - Copying instead of moving, so the originals stay (2026-12-15T16:30:00Z by Claude Code)
 ```
 
 ## Use it

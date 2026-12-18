@@ -2,6 +2,18 @@
 
 The standard and the skill have versions of their own.
 
+## Unreleased
+
+### Changed
+
+- Finishing keeps the progress file: `state` becomes `finished`, with `finishedAt`, so the person can read the results, build on them, or object to a decision. Only the new `clear` command removes it, once the person agrees. `take-over` reopens finished work.
+- `doneWhen` may be a list of conditions; `start --done-when` and `update --done-when` take several.
+- A decision is an object with its `text`, when it was made (`at`), and the `agent` that made it; a plain line is still read.
+
+### Added
+
+- `.transparent-agent/progress.html`, a static page that reads the progress file beside it and updates itself: over HTTP it polls the file, and opened from disk it reads a folder the person picks once. Its plan scrolls and follows the current part until the person scrolls it.
+
 ## [skill-v1.0.0] - 2026-12-16
 
 ### Added

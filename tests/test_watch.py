@@ -42,7 +42,7 @@ class Watch(unittest.TestCase):
                     (["start", "--task", "Sort", "--agent", "Tester"], "Tester: Sort"),
                     (["update", "--plan", "Read", "Copy"], "▸ Read"),
                     (["update", "--next"], "✓ Read"),
-                    (["decide", "Keep both"], "DECIDED\n  - Keep both"),
+                    (["decide", "Keep both"], "DECIDED\n  - Keep both ("),
                     (["extend", "my-flow", "--title", "Mine", "--items", "one"], "MINE\n  - one"),
                     (["wait", "Which folder?"], "WAITING FOR YOU\n  Which folder?"),
                 ):

@@ -15,13 +15,14 @@ python <skill>/scripts/transparent_agent.py <command>
 
 Run it inside the folder you work in, or name that folder with `--workspace <folder>`.
 
-1. **Start**, before the first change: `start --task "<the work in one line>" --done-when "<what will be true at the end>" --plan "<part>" "<part>" … --agent "<your tool's name>"`. Name the parts so that the user understands them. If it refuses because other work is running, ask the user which work continues: `take-over --agent "<your tool's name>"` goes on with that work and its plan, and `start … --replace` drops it for yours. Pass `--no-section` where a changed `AGENTS.md` is in the way, such as a process that needs a clean Git working tree.
+1. **Start**, before the first change: `start --task "<the work in one line>" --done-when "<condition>" "<condition>" … --plan "<part>" "<part>" … --agent "<your tool's name>"`. Name the parts so that the user understands them. If it refuses because other work is running, ask the user which work continues: `take-over --agent "<your tool's name>"` goes on with that work and its plan, and `start … --replace` drops it for yours. Pass `--no-section` where a changed `AGENTS.md` is in the way, such as a process that needs a clean Git working tree.
 2. **When a part is done**: `update --next`. When the plan changes: `update --plan "<part>" …` with everything that is left, the current part first; to go back to a finished part, add `--done "<part>" …` with what is still done. Before a step that may take longer than ten minutes: `update --step "<what happens now>"`.
-3. **When you choose something the user might have chosen otherwise**: `decide "<the choice, and why>"`. Leave routine choices out.
+3. **When you choose something the user might have chosen otherwise**: `decide "<the choice, and why>"`; it records when, and your name. Leave routine choices out.
 4. **Before asking the user** something you cannot continue without: `wait "<question>"`. After the answer: `update`.
 5. **When your workflow has more to show**, such as its own stages or results: `extend <workflow-name> --title "<heading>" --items "<line>" …` replaces what it showed before. `--labelled "<label>" "<line>"`, repeated, puts lines under labels.
 6. **Before you commit, and when unsure**: `check` names what breaks the standard. Fix each problem.
-7. **Finish**, before you report the work as finished or abandoned: `finish`.
+7. **Finish**, before you report the work as finished or abandoned: `finish`. It keeps the progress for the user to read at `.transparent-agent/progress.html`, build on, or object to; tell them it is there. `take-over` reopens finished work.
+8. **Clear** only when the user agrees that the finished work may go: `clear`. Never delete the files yourself. Finished work stops a new `start`: ask the user, then `clear`, or `start … --replace`.
 
 Put no secrets in any of these texts: other programs show them.
 

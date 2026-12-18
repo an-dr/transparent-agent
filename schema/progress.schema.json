@@ -20,14 +20,26 @@
       "$ref": "#/$defs/line"
     },
     "doneWhen": {
-      "description": "What will be true when the work is finished, in one line.",
-      "$ref": "#/$defs/line"
+      "description": "What will be true when the work is finished: one line, or a list of conditions, one line each.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/line"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        }
+      ]
     },
     "state": {
-      "description": "`waiting` when the agent cannot continue without a person.",
+      "description": "`waiting` when the agent cannot continue without a person; `finished` when the work is over and kept for the person to read.",
       "enum": [
         "working",
-        "waiting"
+        "waiting",
+        "finished"
       ]
     },
     "updatedAt": {
@@ -36,6 +48,10 @@
     },
     "startedAt": {
       "description": "When the work began.",
+      "$ref": "#/$defs/time"
+    },
+    "finishedAt": {
+      "description": "When the work was finished; only in finished work.",
       "$ref": "#/$defs/time"
     },
     "agent": {
@@ -90,10 +106,31 @@
       }
     },
     "decisions": {
-      "description": "Choices the agent made that the person may object to, one line each.",
+      "description": "Choices the agent made that the person may object to, oldest first: each one line, or an object with the line and when and by whom it was decided.",
       "type": "array",
       "items": {
-        "$ref": "#/$defs/line"
+        "anyOf": [
+          {
+            "$ref": "#/$defs/line"
+          },
+          {
+            "type": "object",
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "$ref": "#/$defs/line"
+              },
+              "at": {
+                "$ref": "#/$defs/time"
+              },
+              "agent": {
+                "$ref": "#/$defs/line"
+              }
+            }
+          }
+        ]
       }
     },
     "extensions": {

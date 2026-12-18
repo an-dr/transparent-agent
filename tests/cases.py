@@ -29,6 +29,16 @@ PROGRESS_VALID = {
         "decisions": ["Copying instead of moving, so the originals stay"],
         "extensions": ["photo-sorter"],
     },
+    "finished": {**MINIMAL, "state": "finished", "finishedAt": "2026-12-15T17:00:00Z"},
+    "conditions and timed decisions": {
+        **MINIMAL,
+        "doneWhen": ["Every picture is sorted", "No duplicates are left"],
+        "decisions": [
+            "Copying instead of moving",
+            {"text": "Grey goes with black", "at": "2026-12-15T16:30:00Z", "agent": "Claude Code"},
+            {"text": "Sepia counts as brown"},
+        ],
+    },
     "long task": {**MINIMAL, "task": "Sort every wallpaper by its colour. " * 50},
     "unknown field": {**MINIMAL, "somethingLater": [1]},
 }
@@ -46,6 +56,14 @@ PROGRESS_INVALID = {
         **MINIMAL,
         "plan": [{"name": "Read", "state": "current"}, {"name": "Sort", "state": "current"}],
     },
+    "no conditions": {**MINIMAL, "doneWhen": []},
+    "two-line condition": {**MINIMAL, "doneWhen": ["Sorted\nand copied"]},
+    "decision without text": {**MINIMAL, "decisions": [{"at": "2026-12-15T16:30:00Z"}]},
+    "decision at local time": {
+        **MINIMAL,
+        "decisions": [{"text": "Grey goes with black", "at": "2026-12-15T17:30:00+01:00"}],
+    },
+    "finished while waiting": {**WAITING, "state": "finished"},
     "extension as path": {**MINIMAL, "extensions": ["../photo-sorter"]},
     "extension twice": {**MINIMAL, "extensions": ["photo-sorter", "photo-sorter"]},
 }

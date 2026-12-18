@@ -101,11 +101,18 @@ def describe(text, read_extension=lambda name: None, width=80):
         progress = json.loads(text)
         if progress["format"] != FORMAT:
             return [f"The progress cannot be read: it has format {plain(progress['format'])}, not {FORMAT}."]
-        waiting = {"working": False, "waiting": True}[progress["state"]]
+        state = progress["state"]
+        waiting = {"working": False, "waiting": True, "finished": False}[state]
         lines = wrapped(f"{progress.get('agent', 'An agent')}: {progress['task']}", width, "", "  ")
-        facts = [("Done when", "doneWhen"), ("Now", "step")]
-        facts = [(label, progress[field]) for label, field in facts if field in progress]
-        lines += rows(facts, width) if facts else []
+        if state == "finished":
+            lines += wrapped(f"Finished at {progress.get('finishedAt', progress['updatedAt'])}", width)
+        if "step" in progress:
+            lines += rows([("Now", progress["step"])], width)
+        if "doneWhen" in progress:
+            conditions = progress["doneWhen"]
+            lines += heading("Done when")
+            for condition in [conditions] if isinstance(conditions, str) else conditions:
+                lines += wrapped(condition, width, "  - ")
         if waiting:
             lines += heading("Waiting for you")
             for question in progress["waitingFor"]:
@@ -115,6 +122,9 @@ def describe(text, read_extension=lambda name: None, width=80):
         if progress.get("decisions"):
             lines += heading("Decided")
             for decision in progress["decisions"]:
+                if isinstance(decision, dict):
+                    made = " by ".join(plain(decision[key]) for key in ("at", "agent") if key in decision)
+                    decision = f"{decision['text']} ({made})" if made else decision["text"]
                 lines += wrapped(decision, width, "  - ")
         for name in progress.get("extensions", []):
             # It becomes part of a path, so it must be a name and nothing else.
@@ -124,7 +134,7 @@ def describe(text, read_extension=lambda name: None, width=80):
     except BROKEN as error:
         return [f"The progress cannot be read: {plain(repr(error))}"]
     # Waiting work is never stale: a person may answer the next day.
-    if not waiting and silent > STALE_AFTER:
+    if state == "working" and silent > STALE_AFTER:
         minutes = int(silent.total_seconds() // 60)
         lines += ["", f"  Silent for {minutes} minutes; the agent may have stopped."]
     return lines
