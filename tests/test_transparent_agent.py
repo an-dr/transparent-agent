@@ -335,6 +335,25 @@ class TransparentAgent(unittest.TestCase):
             with self.subTest(name):
                 self.run_script("status", code=0 if valid else 1)
 
+    def test_step_status_sets_updates_and_clears_on_done(self):
+        out = self.run_script("start", "--task", "Work", "--plan", "First", "Second", "--status", "Analysis")
+        self.assertIn("First [Analysis] (1 of 2)", out)
+        self.assertEqual(self.read()["plan"][0]["status"], "Analysis")
+
+        self.run_script("update", "--status", "Implementation")
+        self.assertEqual(self.read()["plan"][0]["status"], "Implementation")
+
+        self.run_script("update", "--next")
+        plan = self.read()["plan"]
+        self.assertEqual(plan[0], {"name": "First", "state": "done"})
+        self.assertEqual(plan[1], {"name": "Second", "state": "current"})
+
+        self.run_script("update", "--status", "Testing")
+        self.assertEqual(self.read()["plan"][1]["status"], "Testing")
+
+        self.run_script("finish")
+        self.assertNotIn("status", self.read()["plan"][1])
+
     def test_the_script_accepts_exactly_the_valid_extensions(self):
         self.run_script("start", "--task", "Work")
         self.run_script("extend", "example", "--title", "Example")
@@ -408,11 +427,19 @@ def matches(value, schema, root):
             fits = not isinstance(value, int) or value >= rule
         elif keyword == "pattern":
             fits = not isinstance(value, str) or re.search(rule, value) is not None
+        elif keyword == "maxLength":
+            fits = not isinstance(value, str) or len(value) <= rule
+        elif keyword == "allOf":
+            fits = all(matches(value, inner, root) for inner in rule)
         elif keyword == "anyOf":
             fits = any(matches(value, inner, root) for inner in rule)
+        elif keyword == "not":
+            fits = not matches(value, rule, root)
         elif keyword == "if":
-            branch = schema["then"] if matches(value, rule, root) else schema["else"]
-            fits = matches(value, branch, root)
+            if matches(value, rule, root):
+                fits = matches(value, schema["then"], root) if "then" in schema else True
+            else:
+                fits = matches(value, schema["else"], root) if "else" in schema else True
         else:
             raise AssertionError(f"teach this test the keyword {keyword}")
         if not fits:

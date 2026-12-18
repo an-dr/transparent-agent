@@ -77,6 +77,34 @@
               "current",
               "next"
             ]
+          },
+          "status": {
+            "description": "Short progress status of the step (1–3 words, e.g. Analysis, Design, Implementation, Testing, Review, Documentation, or a custom label); omitted when done.",
+            "allOf": [
+              {
+                "$ref": "#/$defs/line"
+              },
+              {
+                "maxLength": 32
+              }
+            ]
+          }
+        },
+        "if": {
+          "properties": {
+            "state": {
+              "const": "done"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        "then": {
+          "not": {
+            "required": [
+              "status"
+            ]
           }
         }
       },

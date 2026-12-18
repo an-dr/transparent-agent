@@ -123,6 +123,10 @@ ul.ta-plain li { margin: .2rem 0; overflow-wrap: anywhere; }
   font: 700 .75rem/1 var(--brand-mono); color: var(--brand-muted); }
 li[data-state="done"] .ta-mark { border-color: var(--brand-muted); }
 li[data-state="current"] .ta-mark { border-color: var(--brand-heading); background: var(--brand-heading); color: var(--brand-bg); }
+.ta-step-name { flex: 1 1 auto; min-width: 0; }
+.ta-step-status { flex: 0 0 auto; font: 600 .72rem/1.4 var(--brand-mono); padding: .08rem .5rem; border-radius: 999px;
+  border: 1px solid var(--brand-rule); background: var(--brand-paper); color: var(--brand-heading); white-space: nowrap; }
+li[data-state="current"] .ta-step-status { border-color: var(--brand-heading); background: var(--brand-code); }
 .ta-follow { font: inherit; font-size: .8rem; padding: .15rem .7rem; border-radius: 999px; cursor: pointer;
   border: 1px solid var(--brand-rule); background: var(--brand-paper); color: var(--brand-muted); white-space: nowrap; }
 .ta-follow[aria-pressed="true"] { border-color: var(--brand-heading); color: var(--brand-heading); background: var(--brand-lift); font-weight: 600; }
@@ -341,7 +345,8 @@ li[data-state="current"] .ta-mark { border-color: var(--brand-heading); backgrou
     $("plan-list").replaceChildren(...plan.map((part, index) => {
       const item = el("li");
       item.dataset.state = part.state;
-      item.append(el("span", "ta-mark", part.state === "done" ? "\u2713" : String(index + 1)), el("span", "", part.name));
+      item.append(el("span", "ta-mark", part.state === "done" ? "\u2713" : String(index + 1)), el("span", "ta-step-name", part.name));
+      if (part.status && part.state !== "done") item.append(el("span", "ta-step-status", part.status));
       if (part.state === "current") item.setAttribute("aria-current", "step");
       return item;
     }));

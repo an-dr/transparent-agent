@@ -75,7 +75,7 @@ All text in the file was written by an agent. Show it as plain text, and never r
 | `startedAt`  | no       | string          | when the work began, RFC 3339 in UTC                                                                           |
 | `finishedAt` | no       | string          | when the work was finished, RFC 3339 in UTC; only in finished work                                             |
 | `agent`      | no       | string          | the tool doing the work, as its users know it                                                                  |
-| `plan`       | no       | list of objects | the parts of the work in order, each with a `name` and a `state`: `done`, `current` for at most one, or `next` |
+| `plan`       | no       | list of objects | the concrete steps of the work in order, each with a `name`, a `state` (`done`, `current` for at most one, or `next`), and an optional short `status` (1–3 words, cleared when `done`) |
 | `step`       | no       | string          | what is happening now, in one line                                                                             |
 | `waitingFor` | no       | list of strings | what the person must answer or do; filled only, and always, when waiting                                       |
 | `decisions`  | no       | list            | choices the agent made that the person may object to, oldest first: see below                                  |

@@ -32,6 +32,7 @@ BEGIN = f"<!-- ai-section:begin id={SECTION_ID} mode=temporary -->"
 END = f"<!-- ai-section:end id={SECTION_ID} -->"
 EXTENSION = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 PART_STATES = ("done", "current", "next")
+MAX_STATUS_LENGTH = 32
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|\+00:00)")
 
 
@@ -226,15 +227,26 @@ def is_item(value):
     return is_line(value)
 
 
+def is_step_status(value):
+    return is_line(value) and len(value) <= MAX_STATUS_LENGTH
+
+
 def plan_problems(plan):
     if not isinstance(plan, list) or not all(
         isinstance(part, dict) and is_line(part.get("name")) and part.get("state") in PART_STATES
         for part in plan
     ):
         return ["`plan` must list parts, each with a `name` and a `state`: done, current, or next"]
+    problems = []
     if sum(part["state"] == "current" for part in plan) > 1:
-        return ["`plan` has more than one current part"]
-    return []
+        problems.append("`plan` has more than one current part")
+    for part in plan:
+        if "status" in part:
+            if not is_step_status(part["status"]):
+                problems.append(f"`plan` part `{part['name']}` has an invalid `status` (1–3 words, max {MAX_STATUS_LENGTH} chars)")
+            elif part["state"] == "done":
+                problems.append(f"`plan` part `{part['name']}` is done, so `status` must be cleared")
+    return problems
 
 
 def extension_problems(name, extension):
@@ -356,7 +368,8 @@ def describe(progress):
     plan = progress.get("plan", [])
     for number, part in enumerate(plan, 1):
         if part["state"] == "current":
-            line += f"; {part['name']} ({number} of {len(plan)})"
+            badge = f" [{part['status']}]" if "status" in part else ""
+            line += f"; {part['name']}{badge} ({number} of {len(plan)})"
     if "agent" in progress:
         line = f"{progress['agent']}: {line}"
     if progress["state"] == "waiting":
@@ -469,10 +482,22 @@ def set_plan(progress, names, done_names=None):
     """Replaces what is not done yet and begins with the first of it. What is
     done stays, unless it is named anew."""
     if done_names is None:
-        done = [part for part in progress.get("plan", []) if part["state"] == "done"]
+        done = [{"name": part["name"], "state": "done"} for part in progress.get("plan", []) if part["state"] == "done"]
     else:
         done = parts(done_names, "done")
     progress["plan"] = done + parts(names[:1], "current") + parts(names[1:], "next")
+
+
+def set_current_status(progress, status_text):
+    """Sets or clears the short progress status on the current plan part."""
+    for part in progress.get("plan", []):
+        if part["state"] == "current":
+            if status_text == "":
+                part.pop("status", None)
+            else:
+                part["status"] = status_text
+            return
+    raise Refused("--status needs a current part in the plan")
 
 
 def go_on(progress):
@@ -483,6 +508,7 @@ def go_on(progress):
     for part in plan:
         if part["state"] == "current":
             part["state"] = "done"
+            part.pop("status", None)
     for part in plan:
         if part["state"] == "next":
             part["state"] = "current"
@@ -526,6 +552,8 @@ def start(workspace, arguments):
         progress["doneWhen"] = done_when(progress["doneWhen"])
     if arguments.plan is not None:
         set_plan(progress, arguments.plan, arguments.done)
+    if arguments.status is not None:
+        set_current_status(progress, arguments.status)
     remove_extensions(workspace)
     # Their owners kept them for later work, such as this.
     kept = [name for name in extension_names(workspace) if is_extension_name(name)]
@@ -554,11 +582,15 @@ def update(workspace, arguments):
         go_on(progress)
     if arguments.plan is not None:
         set_plan(progress, arguments.plan, arguments.done)
+    if arguments.status is not None:
+        set_current_status(progress, arguments.status)
     if arguments.next or arguments.plan is not None:
         # It said what happened in the part before.
         progress.pop("step", None)
     if arguments.step is not None:
         progress["step"] = arguments.step
+    if arguments.status is not None:
+        set_current_status(progress, arguments.status)
     write_progress(workspace, progress)
     set_page(workspace)
     print(describe(progress))
@@ -647,6 +679,7 @@ def finish(workspace, _arguments):
         for part in progress.get("plan", []):
             if part["state"] == "current":
                 part["state"] = "done"
+                part.pop("status", None)
         progress.pop("waitingFor", None)
         progress.pop("step", None)
         progress["finishedAt"] = now_text()
@@ -772,6 +805,10 @@ def parse(arguments):
     work.add_argument("--plan", nargs="+", metavar="PART", help="what is left to do, in order")
     work.add_argument("--done", nargs="*", metavar="PART", help="with --plan: what is done already, in order")
     work.add_argument("--step", help="what happens now")
+    work.add_argument(
+        "--status",
+        help="short progress status of the current step (1–3 words, e.g. Analysis, Design, Implementation, Testing, Review, Documentation)",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
     def add(run, text, *parents):
