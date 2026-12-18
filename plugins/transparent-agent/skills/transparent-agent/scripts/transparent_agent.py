@@ -23,8 +23,9 @@ STALE_AFTER = timedelta(minutes=30)
 PROGRESS = ".transparent-agent/progress.json"
 PAGE = ".transparent-agent/progress.html"
 OPENER = ".transparent-agent/open-progress.py"
-# What the skill puts beside the progress file for a person: the page, and what opens it.
-VIEWER = (PAGE, OPENER)
+# What the skill puts beside the progress file for a person: the page, and what
+# opens it, with a file Windows opens by a double-click.
+VIEWER = (PAGE, OPENER, ".transparent-agent/open-progress.cmd")
 STATES = ("working", "waiting", "finished")
 SECTION_ID = "ai-progress"
 BEGIN = f"<!-- ai-section:begin id={SECTION_ID} mode=temporary -->"

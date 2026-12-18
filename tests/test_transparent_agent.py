@@ -200,7 +200,8 @@ class TransparentAgent(unittest.TestCase):
         for name in ("new", "My Flow", "../progress", "my.flow"):
             self.run_script("extend", name, "--items", "a line", code=1)
         opener = self.progress.parent / "open-progress.py"
-        self.assertEqual(set(self.progress.parent.iterdir()), {mine, self.progress, self.page, opener})
+        windows = self.progress.parent / "open-progress.cmd"
+        self.assertEqual(set(self.progress.parent.iterdir()), {mine, self.progress, self.page, opener, windows})
 
     def test_the_list_and_the_files_must_agree(self):
         self.run_script("start", "--task", "Work")
