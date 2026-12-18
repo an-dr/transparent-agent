@@ -6,13 +6,16 @@ Needs Python 3.9 or later and nothing else.
 """
 
 import argparse
+import functools
 import json
 import os
 import re
 import subprocess
 import sys
 import time
+import webbrowser
 from datetime import datetime, timedelta, timezone
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 FORMAT = 1
@@ -668,6 +671,34 @@ def clear(workspace, _arguments):
         print(f"Kept for its owner: {workspace / extension_file(name)}")
 
 
+class Quiet(SimpleHTTPRequestHandler):
+    """Serves the progress folder and nothing else, without a log line per poll."""
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def log_message(self, *_):
+        pass
+
+
+def view(workspace, arguments):
+    """Serves .transparent-agent on this computer only, so the page can read the
+    files beside it and follow them, and opens it in the browser."""
+    set_page(workspace)
+    folder = inside(workspace, ".transparent-agent")
+    handler = functools.partial(Quiet, directory=str(folder))
+    with ThreadingHTTPServer(("127.0.0.1", arguments.port), handler) as server:
+        address = f"http://127.0.0.1:{server.server_address[1]}/progress.html"
+        print(f"Showing the progress at {address}; stop with Ctrl+C.", flush=True)
+        if not arguments.no_browser:
+            webbrowser.open(address)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
 def check(workspace, _arguments):
     problems = list(workspace_problems(workspace))
     for problem in problems:
@@ -766,6 +797,9 @@ def parse(arguments):
     add(check, "find what breaks the standard")
     add(finish, "mark the work finished and keep it for the user")
     add(clear, "remove finished work, once the user agrees")
+    command = add(view, "open the progress page in a browser, kept up to date")
+    command.add_argument("--port", type=int, default=0, help="the port to serve on; any free one by default")
+    command.add_argument("--no-browser", action="store_true", help="only serve, and print the address")
     return parser.parse_args(arguments)
 
 

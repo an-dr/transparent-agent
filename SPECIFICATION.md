@@ -108,7 +108,7 @@ A workflow or a tool may show more than the progress file does, such as its own 
 `.transparent-agent/progress.html` beside the progress file: one static page, [progress.html](plugins/transparent-agent/skills/transparent-agent/assets/progress.html), that shows the progress file to a person. It is written once and never generated from the data: it reads `progress.json` and the listed extensions by itself and redraws when they change.
 
 - Served over HTTP, or shown by a tool that hosts it, it reads the files beside it and checks them every second or two.
-- Opened from disk, the browser lets it read only a folder the person picks; it asks for `.transparent-agent/` once and remembers it.
+- Opened from disk, the browser lets it read only a folder the person picks; it asks for `.transparent-agent/` once and remembers it. The skill's `view` command avoids that: it serves the folder on this computer only and opens the page.
 - It follows [What a reader does](#what-a-reader-does) and never writes.
 - An agent puts it in place at the start, and replaces it only with a newer copy of the same page. It is not committed.
 

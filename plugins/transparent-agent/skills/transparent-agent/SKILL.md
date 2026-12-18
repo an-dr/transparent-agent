@@ -21,7 +21,7 @@ Run it inside the folder you work in, or name that folder with `--workspace <fol
 4. **Before asking the user** something you cannot continue without: `wait "<question>"`. After the answer: `update`.
 5. **When your workflow has more to show**, such as its own stages or results: `extend <workflow-name> --title "<heading>" --items "<line>" …` replaces what it showed before. `--labelled "<label>" "<line>"`, repeated, puts lines under labels.
 6. **Before you commit, and when unsure**: `check` names what breaks the standard. Fix each problem.
-7. **Finish**, before you report the work as finished or abandoned: `finish`. It keeps the progress for the user to read at `.transparent-agent/progress.html`, build on, or object to; tell them it is there. `take-over` reopens finished work.
+7. **Finish**, before you report the work as finished or abandoned: `finish`. It keeps the progress for the user to read at `.transparent-agent/progress.html`, build on, or object to; tell them it is there, and that `view` opens it in their browser, kept up to date. `take-over` reopens finished work.
 8. **Clear** only when the user agrees that the finished work may go: `clear`. Never delete the files yourself. Finished work stops a new `start`: ask the user, then `clear`, or `start … --replace`.
 
 Put no secrets in any of these texts: other programs show them.

@@ -112,6 +112,24 @@ class TransparentAgent(unittest.TestCase):
         self.run_script("start", "--task", "New", "--replace")
         self.assertEqual(self.read()["task"], "New")
 
+    def test_view_serves_the_page_and_the_progress_on_this_computer(self):
+        import urllib.request
+        self.run_script("start", "--task", "Work")
+        server = subprocess.Popen(
+            [sys.executable, str(SCRIPT), "view", "--no-browser", "--workspace", str(self.folder)],
+            stdout=subprocess.PIPE, env=self.environment, encoding="utf-8",
+        )
+        try:
+            address = re.search(r"http://127\.0\.0\.1:\d+/", server.stdout.readline()).group(0)
+            with urllib.request.urlopen(address + "progress.json") as response:
+                self.assertEqual(json.loads(response.read())["task"], "Work")
+            with urllib.request.urlopen(address + "progress.html") as response:
+                self.assertIn(b"progress.json", response.read())
+        finally:
+            server.kill()
+            server.wait()
+            server.stdout.close()
+
     def test_the_page_is_put_beside_the_progress_and_kept_as_the_skill_has_it(self):
         self.run_script("start", "--task", "Work")
         page = (SCRIPT.parent.parent / "assets" / "progress.html").read_bytes()
