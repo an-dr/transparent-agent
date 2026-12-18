@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.request
 from pathlib import Path
 
 import cases
@@ -113,10 +114,16 @@ class TransparentAgent(unittest.TestCase):
         self.assertEqual(self.read()["task"], "New")
 
     def test_view_serves_the_page_and_the_progress_on_this_computer(self):
-        import urllib.request
         self.run_script("start", "--task", "Work")
+        for command in (
+            [str(SCRIPT), "view", "--workspace", str(self.folder)],
+            [str(self.progress.parent / "open-progress.py")],
+        ):
+            self.served(command)
+
+    def served(self, command):
         server = subprocess.Popen(
-            [sys.executable, str(SCRIPT), "view", "--no-browser", "--workspace", str(self.folder)],
+            [sys.executable, *command, "--no-browser"],
             stdout=subprocess.PIPE, env=self.environment, encoding="utf-8",
         )
         try:
@@ -192,7 +199,8 @@ class TransparentAgent(unittest.TestCase):
         self.assertIn("No problems", self.run_script("check"))
         for name in ("new", "My Flow", "../progress", "my.flow"):
             self.run_script("extend", name, "--items", "a line", code=1)
-        self.assertEqual(set(self.progress.parent.iterdir()), {mine, self.progress, self.page})
+        opener = self.progress.parent / "open-progress.py"
+        self.assertEqual(set(self.progress.parent.iterdir()), {mine, self.progress, self.page, opener})
 
     def test_the_list_and_the_files_must_agree(self):
         self.run_script("start", "--task", "Work")
@@ -287,6 +295,7 @@ class TransparentAgent(unittest.TestCase):
             self.run_script("extend", "my-flow", "--title", "Mine", "--workspace", where)
             self.git("check-ignore", "-q", f"{where}/.transparent-agent/progress.my-flow.json")
             self.git("check-ignore", "-q", f"{where}/.transparent-agent/progress.html")
+            self.git("check-ignore", "-q", f"{where}/.transparent-agent/open-progress.py")
             self.run_script("finish", "--workspace", where)
             self.run_script("clear", "--workspace", where)
         self.run_script("start", "--task", "Work")

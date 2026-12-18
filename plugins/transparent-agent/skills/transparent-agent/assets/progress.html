@@ -525,7 +525,7 @@ li[data-state="current"] .ta-mark { border-color: var(--brand-heading); backgrou
     $("pick").textContent = remembered ? `Read ${remembered.name} again` : "Open the .transparent-agent folder";
     $("connect-why").textContent = remembered
       ? "The browser asks once a visit before this page may read the folder again."
-      : "Opened from disk, the browser lets this page read only a folder you pick: choose the .transparent-agent folder this page is in. Or run `transparent_agent.py view` in the workspace, which opens this page kept up to date.";
+      : "Opened from disk, the browser lets this page read only a folder you pick: choose the .transparent-agent folder this page is in. Or run open-progress.py in the same folder, which opens this page kept up to date.";
   }
 
   $("pick").addEventListener("click", async () => {
@@ -565,7 +565,7 @@ li[data-state="current"] .ta-mark { border-color: var(--brand-heading); backgrou
       } catch { /* Fall through to the folder. */ }
     }
     if (!window.showDirectoryPicker) {
-      showNothing("Opened from disk, this browser cannot read files beside the page. Run `transparent_agent.py view` in the workspace, which opens this page kept up to date, open it in Chrome or Edge, or drop progress.json here.");
+      showNothing("Opened from disk, this browser cannot read files beside the page. Run open-progress.py in the same folder, which opens this page kept up to date, open it in Chrome or Edge, or drop progress.json here.");
       return;
     }
     remembered = await store("readonly", (handles) => handles.get(folderKey())).catch(() => null);

@@ -24,7 +24,7 @@ Besides the number of the format, only the task, whether the agent works or wait
 
 The agent also adds a short section to `AGENTS.md`, so that other agents that open the folder know about the work. When the work ends, it removes the section and marks the work finished, but keeps the file: you read the results, build on them, or object to a decision. It deletes the file only once you agree.
 
-**Open `.transparent-agent/progress.html` in a browser** to follow the work: the agent puts this page beside the progress file, and it updates by itself as the file changes. The easiest way is `python <skill>/scripts/transparent_agent.py view` in the folder: it serves the page on this computer only and opens it. Opened from disk instead, it asks you once to pick the `.transparent-agent` folder.
+**Open `.transparent-agent/progress.html` in a browser** to follow the work: the agent puts this page beside the progress file, and it updates by itself as the file changes. The easiest way is to double-click `.transparent-agent/open-progress.py`, or run `python .transparent-agent/open-progress.py`: it serves the page on this computer only and opens it. Opened from disk instead, it asks you once to pick the `.transparent-agent` folder.
 
 **The format is extensible.** A workflow or a tool with more to show, such as its own stages or results, adds a file of its own, `.transparent-agent/progress.<name>.json`, and lists it in the progress file. Every reader can display the file's title and lines, and a reader that knows the workflow can use any further data in it. See [extensions](SPECIFICATION.md#extensions).
 

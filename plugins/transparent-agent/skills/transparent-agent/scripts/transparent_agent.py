@@ -22,6 +22,9 @@ FORMAT = 1
 STALE_AFTER = timedelta(minutes=30)
 PROGRESS = ".transparent-agent/progress.json"
 PAGE = ".transparent-agent/progress.html"
+OPENER = ".transparent-agent/open-progress.py"
+# What the skill puts beside the progress file for a person: the page, and what opens it.
+VIEWER = (PAGE, OPENER)
 STATES = ("working", "waiting", "finished")
 SECTION_ID = "ai-progress"
 BEGIN = f"<!-- ai-section:begin id={SECTION_ID} mode=temporary -->"
@@ -367,21 +370,23 @@ def describe(progress):
 # The progress page
 
 
-def page_text():
-    asset = Path(__file__).resolve().parent.parent / "assets" / "progress.html"
+def asset_bytes(file):
+    asset = Path(__file__).resolve().parent.parent / "assets" / Path(file).name
     return asset.read_bytes()
 
 
 def set_page(workspace):
-    """Puts the page beside the progress file. It reads that file by itself,
-    so it is written again only when this skill brings a new one."""
-    path = inside(workspace, PAGE)
-    text = page_text()
-    if path.exists() and path.read_bytes() == text:
-        return
-    exclude_from_git(workspace, PAGE)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(text)
+    """Puts the page and its opener beside the progress file. The page reads
+    that file by itself, so both are written again only when this skill brings
+    new ones."""
+    for file in VIEWER:
+        path = inside(workspace, file)
+        text = asset_bytes(file)
+        if path.exists() and path.read_bytes() == text:
+            continue
+        exclude_from_git(workspace, file)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text)
 
 
 # The temporary section
@@ -647,7 +652,7 @@ def finish(workspace, _arguments):
         write_progress(workspace, progress)
     set_page(workspace)
     print(f"Finished. Kept for the user: {workspace / PROGRESS}")
-    print(f"The user reads it at {workspace / PAGE}; run `clear` only once they agree.")
+    print(f"The user opens it with {workspace / OPENER}; run `clear` only once they agree.")
 
 
 def clear(workspace, _arguments):
@@ -662,8 +667,9 @@ def clear(workspace, _arguments):
     remove_section(workspace)
     remove_extensions(workspace)
     inside(workspace, PROGRESS).unlink(missing_ok=True)
+    for file in VIEWER:
+        inside(workspace, file).unlink(missing_ok=True)
     page = inside(workspace, PAGE)
-    page.unlink(missing_ok=True)
     if page.parent.is_dir() and not any(page.parent.iterdir()):
         page.parent.rmdir()
     print("Cleared.")
@@ -717,9 +723,10 @@ def workspace_problems(workspace):
         yield str(problem)
     if progress is not None and is_stale(progress):
         yield f"{PROGRESS} is stale; run `update`, or `finish` if the work is over"
-    page = inside(workspace, PAGE)
-    if progress is not None and page.exists() and page.read_bytes() != page_text():
-        yield f"{PAGE} is not this skill's page; run `update` to put it back"
+    for file in VIEWER:
+        path = inside(workspace, file)
+        if progress is not None and path.exists() and path.read_bytes() != asset_bytes(file):
+            yield f"{file} is not this skill's; run `update` to put it back"
     try:
         agents = read_text(inside(workspace, "AGENTS.md")) or ""
         section = find_section(agents)
@@ -732,7 +739,7 @@ def workspace_problems(workspace):
             yield "the temporary section must be the last in AGENTS.md; move it to the end"
     if BEGIN in (git(workspace, "show", ":./AGENTS.md") or ""):
         yield "the temporary section is staged or committed in AGENTS.md; take it out"
-    for file in (PROGRESS, PAGE):
+    for file in (PROGRESS, *VIEWER):
         if (git(workspace, "ls-files", "--", file) or "").strip():
             yield f"{file} is staged or committed; run `git rm --cached {file}`"
     found = extension_names(workspace)
