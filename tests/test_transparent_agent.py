@@ -85,7 +85,7 @@ class TransparentAgent(unittest.TestCase):
         self.assertEqual(self.read()["state"], "finished")
         self.assertEqual(set(self.states().values()), {"done"})
         self.assertIn("finishedAt", self.read())
-        self.assertTrue(self.page.exists())
+        self.assertTrue(self.viewer.exists())
         self.assertFalse(self.agents.exists())
         self.assertIn("finished at", self.run_script("status"))
         self.assertIn("No problems", self.run_script("check"))
@@ -96,8 +96,8 @@ class TransparentAgent(unittest.TestCase):
         self.assertIn("No work", self.run_script("status"))
 
     @property
-    def page(self):
-        return self.progress.parent / "progress.html"
+    def viewer(self):
+        return self.progress.parent / "open-progress.py"
 
     def test_finished_work_is_kept_until_cleared_and_can_be_taken_up_again(self):
         self.run_script("start", "--task", "Work", "--plan", "A", "--done-when", "One", "Two")
@@ -113,38 +113,31 @@ class TransparentAgent(unittest.TestCase):
         self.run_script("start", "--task", "New", "--replace")
         self.assertEqual(self.read()["task"], "New")
 
-    def test_view_serves_the_page_and_the_progress_on_this_computer(self):
-        self.run_script("start", "--task", "Work")
+    def test_view_renders_the_progress_in_the_terminal_ui(self):
+        self.run_script("start", "--task", "Work", "--plan", "First", "--status", "Testing")
         for command in (
-            [str(SCRIPT), "view", "--workspace", str(self.folder)],
-            [str(self.progress.parent / "open-progress.py")],
+            [str(SCRIPT), "view", "--workspace", str(self.folder), "--once"],
+            [str(self.viewer), "--once"],
         ):
-            self.served(command)
+            done = subprocess.run(
+                [sys.executable, *command],
+                capture_output=True,
+                env=self.environment,
+                encoding="utf-8",
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("Work", done.stdout)
+            self.assertIn("First [Testing]", done.stdout)
 
-    def served(self, command):
-        server = subprocess.Popen(
-            [sys.executable, *command, "--no-browser"],
-            stdout=subprocess.PIPE, env=self.environment, encoding="utf-8",
-        )
-        try:
-            address = re.search(r"http://127\.0\.0\.1:\d+/", server.stdout.readline()).group(0)
-            with urllib.request.urlopen(address + "progress.json") as response:
-                self.assertEqual(json.loads(response.read())["task"], "Work")
-            with urllib.request.urlopen(address + "progress.html") as response:
-                self.assertIn(b"progress.json", response.read())
-        finally:
-            server.kill()
-            server.wait()
-            server.stdout.close()
-
-    def test_the_page_is_put_beside_the_progress_and_kept_as_the_skill_has_it(self):
+    def test_the_viewer_is_put_beside_the_progress_and_kept_as_the_skill_has_it(self):
         self.run_script("start", "--task", "Work")
-        page = (SCRIPT.parent.parent / "assets" / "progress.html").read_bytes()
-        self.assertEqual(self.page.read_bytes(), page)
-        self.page.write_bytes(b"mine")
-        self.assertIn("progress.html", self.run_script("check", code=1))
+        viewer = (SCRIPT.parent.parent / "assets" / "open-progress.py").read_bytes()
+        self.assertEqual(self.viewer.read_bytes(), viewer)
+        self.assertFalse((self.progress.parent / "progress.html").exists())
+        self.viewer.write_bytes(b"mine")
+        self.assertIn("open-progress.py", self.run_script("check", code=1))
         self.run_script("update")
-        self.assertEqual(self.page.read_bytes(), page)
+        self.assertEqual(self.viewer.read_bytes(), viewer)
 
     def extension(self, name):
         return self.progress.parent / f"progress.{name}.json"
@@ -201,7 +194,7 @@ class TransparentAgent(unittest.TestCase):
             self.run_script("extend", name, "--items", "a line", code=1)
         opener = self.progress.parent / "open-progress.py"
         windows = self.progress.parent / "open-progress.cmd"
-        self.assertEqual(set(self.progress.parent.iterdir()), {mine, self.progress, self.page, opener, windows})
+        self.assertEqual(set(self.progress.parent.iterdir()), {mine, self.progress, opener, windows})
 
     def test_the_list_and_the_files_must_agree(self):
         self.run_script("start", "--task", "Work")
@@ -295,8 +288,8 @@ class TransparentAgent(unittest.TestCase):
             self.git("check-ignore", "-q", f"{where}/.transparent-agent/progress.json")
             self.run_script("extend", "my-flow", "--title", "Mine", "--workspace", where)
             self.git("check-ignore", "-q", f"{where}/.transparent-agent/progress.my-flow.json")
-            self.git("check-ignore", "-q", f"{where}/.transparent-agent/progress.html")
             self.git("check-ignore", "-q", f"{where}/.transparent-agent/open-progress.py")
+            self.git("check-ignore", "-q", f"{where}/.transparent-agent/open-progress.cmd")
             self.run_script("finish", "--workspace", where)
             self.run_script("clear", "--workspace", where)
         self.run_script("start", "--task", "Work")

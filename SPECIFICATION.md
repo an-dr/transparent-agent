@@ -24,7 +24,7 @@ An agent reports work that takes several steps or may wait for a person. It need
 ### Start
 
 1. Read `.transparent-agent/progress.json`. If it describes other work that is not [stale](#what-a-reader-does), finished work, or has an error, stop and ask the person which work continues, or whether finished work may go. If it is no progress file at all, leave it as it is and tell the person.
-2. In a Git repository, add `.transparent-agent/progress.json` and `.transparent-agent/progress.html` to the exclude file, whose path `git rev-parse --git-path info/exclude` prints. This ignores it without changing a tracked file.
+2. In a Git repository, add `.transparent-agent/progress.json` and `.transparent-agent/open-progress.py` (plus `open-progress.cmd`) to the exclude file, whose path `git rev-parse --git-path info/exclude` prints. This ignores them without changing a tracked file.
 3. Write the progress file, and put the [progress page](#progress-page) beside it.
 4. Add the [temporary section](#temporary-section) to `AGENTS.md`. Leave it out where the folder's own instructions already tell agents where to find its progress, or where a changed `AGENTS.md` is in the way, such as a process that needs a clean Git working tree.
 
@@ -103,14 +103,13 @@ A workflow or a tool may show more than the progress file does, such as its own 
 - An extension does not say that work is running; only the progress file does.
 - It is not committed, unless its owner needs it to travel with a work branch, such as a state that another machine resumes.
 
-## Progress page
+## Progress viewer
 
-`.transparent-agent/progress.html` beside the progress file: one static page, [progress.html](plugins/transparent-agent/skills/transparent-agent/assets/progress.html), that shows the progress file to a person. It is written once and never generated from the data: it reads `progress.json` and the listed extensions by itself and redraws when they change.
+`.transparent-agent/open-progress.py` beside the progress file (with `open-progress.cmd` on Windows): one standalone Python terminal UI, [open-progress.py](plugins/transparent-agent/skills/transparent-agent/assets/open-progress.py), that shows the progress file to a person and updates automatically as it changes.
 
-- Served over HTTP, or shown by a tool that hosts it, it reads the files beside it and checks them every second or two.
-- Opened from disk, the browser lets it read only a folder the person picks; it asks for `.transparent-agent/` once and remembers it. The skill avoids that with `.transparent-agent/open-progress.py` beside the page, and `open-progress.cmd` that runs it on Windows: run or double-clicked, it serves the folder on this computer only and opens the page.
+- Run `python .transparent-agent/open-progress.py`, double-click `.transparent-agent/open-progress.cmd` on Windows, or run `transparent_agent.py view`.
 - It follows [What a reader does](#what-a-reader-does) and never writes.
-- An agent puts it in place at the start, and replaces it only with a newer copy of the same page. Neither it nor the opener is committed.
+- An agent puts it in place at the start, and replaces it only with a newer copy of the same script. It is not committed.
 
 ## Temporary section
 

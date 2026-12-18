@@ -12,7 +12,8 @@ The standard and the skill have versions of their own.
 
 ### Added
 
-- `.transparent-agent/progress.html`, a static page that reads the progress file beside it and updates itself: over HTTP it polls the file, and opened from disk it reads a folder the person picks once. Its plan scrolls and follows the current part until the person scrolls it. `.transparent-agent/open-progress.py` beside it, with `open-progress.cmd` to double-click on Windows, and the script's `view` command, serve `.transparent-agent/` on 127.0.0.1 and open the page, so it updates by itself with nothing to pick.
+- `.transparent-agent/open-progress.py` (with `open-progress.cmd` to double-click on Windows, and the script's `view` command): a standalone live terminal UI that reads `progress.json` and its extensions and updates automatically as they change.
+- Optional short `status` (1–3 words, e.g. `Analysis`, `Design`, `Implementation`, `Testing`, `Review`, `Documentation`, or a custom label) on active `plan` steps, cleared automatically when a step becomes `done`.
 
 ## [skill-v1.0.0] - 2026-12-16
 

@@ -5,7 +5,7 @@ An AI agent is working in this folder. `.transparent-agent/progress.json` says w
 
 - If you are that agent, or you continue its work: rewrite that file when a part of the plan is done or you start to wait for a person, with the current time in `updatedAt`. Before you report the work as finished, set `state` to `finished`; never delete the file unless the person agrees.
 - If you are another agent: start no other work here without asking the person, unless `state` is `working` and `updatedAt` is more than 30 minutes ago.
-- `.transparent-agent/progress.html` shows the progress to a person in a browser.
+- `.transparent-agent/open-progress.py` (or `open-progress.cmd` on Windows) shows the live progress in a terminal UI.
 
 This section is temporary. Before the work is finished, remove it, from its begin marker to its end marker. Do not commit it.
 <!-- ai-section:end id=ai-progress -->

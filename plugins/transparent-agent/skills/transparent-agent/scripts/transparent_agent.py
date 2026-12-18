@@ -6,26 +6,22 @@ Needs Python 3.9 or later and nothing else.
 """
 
 import argparse
-import functools
 import json
 import os
 import re
 import subprocess
 import sys
 import time
-import webbrowser
 from datetime import datetime, timedelta, timezone
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 FORMAT = 1
 STALE_AFTER = timedelta(minutes=30)
 PROGRESS = ".transparent-agent/progress.json"
-PAGE = ".transparent-agent/progress.html"
 OPENER = ".transparent-agent/open-progress.py"
-# What the skill puts beside the progress file for a person: the page, and what
-# opens it, with a file Windows opens by a double-click.
-VIEWER = (PAGE, OPENER, ".transparent-agent/open-progress.cmd")
+# What the skill puts beside the progress file for a person: the terminal UI
+# script, with a .cmd launcher that opens it by a double-click on Windows.
+VIEWER = (OPENER, ".transparent-agent/open-progress.cmd")
 STATES = ("working", "waiting", "finished")
 SECTION_ID = "ai-progress"
 BEGIN = f"<!-- ai-section:begin id={SECTION_ID} mode=temporary -->"
@@ -381,7 +377,7 @@ def describe(progress):
     return line
 
 
-# The progress page
+# The progress viewer
 
 
 def asset_bytes(file):
@@ -389,10 +385,10 @@ def asset_bytes(file):
     return asset.read_bytes()
 
 
-def set_page(workspace):
-    """Puts the page and its opener beside the progress file. The page reads
-    that file by itself, so both are written again only when this skill brings
-    new ones."""
+def set_viewer(workspace):
+    """Puts the terminal UI script beside the progress file, and removes any
+    leftover progress.html from an earlier version."""
+    inside(workspace, ".transparent-agent/progress.html").unlink(missing_ok=True)
     for file in VIEWER:
         path = inside(workspace, file)
         text = asset_bytes(file)
@@ -561,7 +557,7 @@ def start(workspace, arguments):
         progress["extensions"] = kept
     exclude_from_git(workspace, PROGRESS)
     write_progress(workspace, progress)
-    set_page(workspace)
+    set_viewer(workspace)
     if arguments.no_section:
         remove_section(workspace)
     else:
@@ -592,7 +588,7 @@ def update(workspace, arguments):
     if arguments.status is not None:
         set_current_status(progress, arguments.status)
     write_progress(workspace, progress)
-    set_page(workspace)
+    set_viewer(workspace)
     print(describe(progress))
 
 
@@ -614,7 +610,7 @@ def take_over(workspace, arguments):
         progress.pop("finishedAt", None)
     progress["agent"] = arguments.agent
     write_progress(workspace, progress)
-    set_page(workspace)
+    set_viewer(workspace)
     print(describe(progress))
     for decision in progress.get("decisions", []):
         print(f"Decided: {decision_text(decision)}")
@@ -684,7 +680,7 @@ def finish(workspace, _arguments):
         progress.pop("step", None)
         progress["finishedAt"] = now_text()
         write_progress(workspace, progress)
-    set_page(workspace)
+    set_viewer(workspace)
     print(f"Finished. Kept for the user: {workspace / PROGRESS}")
     print(f"The user opens it with {workspace / OPENER}; run `clear` only once they agree.")
 
@@ -701,42 +697,27 @@ def clear(workspace, _arguments):
     remove_section(workspace)
     remove_extensions(workspace)
     inside(workspace, PROGRESS).unlink(missing_ok=True)
+    inside(workspace, ".transparent-agent/progress.html").unlink(missing_ok=True)
     for file in VIEWER:
         inside(workspace, file).unlink(missing_ok=True)
-    page = inside(workspace, PAGE)
-    if page.parent.is_dir() and not any(page.parent.iterdir()):
-        page.parent.rmdir()
+    folder = inside(workspace, ".transparent-agent")
+    if folder.is_dir() and not any(folder.iterdir()):
+        folder.rmdir()
     print("Cleared.")
     for name in extension_names(workspace):
         print(f"Kept for its owner: {workspace / extension_file(name)}")
 
 
-class Quiet(SimpleHTTPRequestHandler):
-    """Serves the progress folder and nothing else, without a log line per poll."""
-
-    def end_headers(self):
-        self.send_header("Cache-Control", "no-store")
-        super().end_headers()
-
-    def log_message(self, *_):
-        pass
-
-
 def view(workspace, arguments):
-    """Serves .transparent-agent on this computer only, so the page can read the
-    files beside it and follow them, and opens it in the browser."""
-    set_page(workspace)
-    folder = inside(workspace, ".transparent-agent")
-    handler = functools.partial(Quiet, directory=str(folder))
-    with ThreadingHTTPServer(("127.0.0.1", arguments.port), handler) as server:
-        address = f"http://127.0.0.1:{server.server_address[1]}/progress.html"
-        print(f"Showing the progress at {address}; stop with Ctrl+C.", flush=True)
-        if not arguments.no_browser:
-            webbrowser.open(address)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
+    """Runs the live terminal UI for .transparent-agent/progress.json."""
+    set_viewer(workspace)
+    script = inside(workspace, OPENER)
+    command = [sys.executable, str(script), str(inside(workspace, ".transparent-agent")), "--interval", str(arguments.interval)]
+    if arguments.once:
+        command.append("--once")
+    done = subprocess.run(command)
+    if done.returncode != 0:
+        raise SystemExit(done.returncode)
 
 
 def check(workspace, _arguments):
@@ -842,9 +823,9 @@ def parse(arguments):
     add(check, "find what breaks the standard")
     add(finish, "mark the work finished and keep it for the user")
     add(clear, "remove finished work, once the user agrees")
-    command = add(view, "open the progress page in a browser, kept up to date")
-    command.add_argument("--port", type=int, default=0, help="the port to serve on; any free one by default")
-    command.add_argument("--no-browser", action="store_true", help="only serve, and print the address")
+    command = add(view, "open the live terminal UI for the progress file")
+    command.add_argument("--interval", type=float, default=1.0, help="seconds between refreshes")
+    command.add_argument("--once", action="store_true", help="print once and exit")
     return parser.parse_args(arguments)
 
 

@@ -70,7 +70,8 @@ def plan_lines(plan, width):
         lines.append(f"  {MARKS['done']} {hidden} earlier parts")
         plan = [part for part in plan if part not in done[:hidden]]
     for part in plan:
-        lines += wrapped(part["name"], width, f"  {MARKS[part['state']]} ")
+        status = f" [{plain(part['status'])}]" if part.get("status") and part["state"] != "done" else ""
+        lines += wrapped(f"{part['name']}{status}", width, f"  {MARKS[part['state']]} ")
     return lines
 
 
