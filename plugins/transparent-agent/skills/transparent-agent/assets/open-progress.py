@@ -234,45 +234,56 @@ def render_extension(ext, inner, pal):
     return lines
 
 
-def render(folder, width, height, pal, now=None):
-    """Renders the full TUI frame as a list of lines."""
+def render(folder, width, height, pal, now=None, full_plan=True):
+    """Renders the full TUI frame as `(lines, anchors)` where `anchors` maps
+    section keys ('1'..'5', 'current') to 0-based line indices."""
     now = now or datetime.now(timezone.utc)
     width = max(48, min(width, 104))
     inner = width - 4
     progress_path = folder / "progress.json"
+    anchors = {"1": 0}
 
     try:
         raw = progress_path.read_bytes().decode("utf-8", errors="replace")
     except FileNotFoundError:
-        return box(
-            "Transparent Agent",
-            [pal.dim("No work is running here (no progress.json found).")],
-            width,
-            pal,
+        return (
+            box(
+                "Transparent Agent",
+                [pal.dim("No work is running here (no progress.json found).")],
+                width,
+                pal,
+            ),
+            anchors,
         )
 
     try:
         progress = json.loads(raw)
         if not isinstance(progress, dict) or progress.get("format") != FORMAT:
             fmt = progress.get("format") if isinstance(progress, dict) else "?"
-            return box(
-                "Transparent Agent",
-                [pal.red(f"Cannot read progress.json: unsupported format {plain(fmt)} (expected {FORMAT}).")],
-                width,
-                pal,
-                accent=pal.red,
+            return (
+                box(
+                    "Transparent Agent",
+                    [pal.red(f"Cannot read progress.json: unsupported format {plain(fmt)} (expected {FORMAT}).")],
+                    width,
+                    pal,
+                    accent=pal.red,
+                ),
+                anchors,
             )
         task = plain(progress["task"])
         state = progress["state"]
         updated_at = progress["updatedAt"]
         stale = state == "working" and (now - parse_utc(updated_at)) > STALE_AFTER
     except BROKEN as error:
-        return box(
-            "Transparent Agent",
-            [pal.red(f"Cannot read progress.json: {plain(error)}")],
-            width,
-            pal,
-            accent=pal.red,
+        return (
+            box(
+                "Transparent Agent",
+                [pal.red(f"Cannot read progress.json: {plain(error)}")],
+                width,
+                pal,
+                accent=pal.red,
+            ),
+            anchors,
         )
 
     if stale:
@@ -318,16 +329,23 @@ def render(folder, width, height, pal, now=None):
 
     # Plan card
     if progress.get("plan"):
-        max_steps = max(6, height - 22)
+        out.append("")
+        anchors["2"] = len(out)
+        max_steps = len(progress["plan"]) if full_plan else max(6, height - 22)
         plan_body = render_plan(progress, inner, pal, max_steps=max_steps)
+        # Locate the current step line inside the rendered Plan card.
+        for offset, line in enumerate(plan_body):
+            if "▸ " in ANSI.sub("", line):
+                anchors["current"] = len(out) + 1 + offset
+                break
         plan = progress["plan"]
         done = sum(1 for p in plan if p.get("state") == "done")
         current = next((i + 1 for i, p in enumerate(plan) if p.get("state") == "current"), None)
         right = f"{current} of {len(plan)}" if current is not None else f"{done} of {len(plan)} done"
-        out.append("")
         out += box("Plan", plan_body, width, pal, right_label=right)
     elif progress.get("step"):
         out.append("")
+        anchors["2"] = len(out)
         out += box("Now", wrap_plain(progress["step"], inner), width, pal)
 
     # Done when card
@@ -338,6 +356,7 @@ def render(folder, width, height, pal, now=None):
         for cond in conditions:
             done_lines += wrap_plain(cond, inner - 2, "• ", "  ")
         out.append("")
+        anchors["3"] = len(out)
         out += box("Done when", done_lines, width, pal)
 
     # Decisions card (newest first)
@@ -361,6 +380,7 @@ def render(folder, width, height, pal, now=None):
             else:
                 dec_lines += wrap_plain(decision, inner)
         out.append("")
+        anchors["4"] = len(out)
         out += box(
             "Decided on its own",
             dec_lines,
@@ -380,18 +400,19 @@ def render(folder, width, height, pal, now=None):
                 ext_body = render_extension(ext, inner, pal)
                 if ext_body:
                     out.append("")
+                    anchors.setdefault("5", len(out))
                     out += box(ext["title"], ext_body, width, pal)
         except (OSError, *BROKEN):
             continue
 
-    return out
+    return out, anchors
 
 
-def quit_pressed(timeout):
-    """Waits up to `timeout` seconds, returning True if the user pressed q/Q/Esc."""
+def read_key(timeout):
+    """Waits up to `timeout` seconds for one navigation key, or returns None."""
     if not sys.stdin.isatty():
         time.sleep(timeout)
-        return False
+        return None
     if os.name == "nt":
         import msvcrt
 
@@ -399,10 +420,21 @@ def quit_pressed(timeout):
         while time.monotonic() < deadline:
             if msvcrt.kbhit():
                 ch = msvcrt.getwch()
+                if ch in ("\x00", "\xe0"):
+                    code = msvcrt.getwch()
+                    return {
+                        "H": "up",
+                        "P": "down",
+                        "I": "pgup",
+                        "Q": "pgdn",
+                        "G": "home",
+                        "O": "end",
+                    }.get(code)
                 if ch in ("q", "Q", "\x1b", "\x03"):
-                    return True
-            time.sleep(0.05)
-        return False
+                    return "quit"
+                return ch
+            time.sleep(0.03)
+        return None
     import select
     import termios
     import tty
@@ -412,13 +444,25 @@ def quit_pressed(timeout):
     try:
         tty.setcbreak(fd)
         ready, _, _ = select.select([sys.stdin], [], [], timeout)
-        if ready:
-            ch = sys.stdin.read(1)
-            if ch in ("q", "Q", "\x1b", "\x03"):
-                return True
+        if not ready:
+            return None
+        ch = sys.stdin.read(1)
+        if ch == "\x1b":
+            if not select.select([sys.stdin], [], [], 0.03)[0]:
+                return "quit"
+            seq = sys.stdin.read(1)
+            if seq == "[" and select.select([sys.stdin], [], [], 0.03)[0]:
+                code = sys.stdin.read(1)
+                if code in ("5", "6") and select.select([sys.stdin], [], [], 0.03)[0]:
+                    sys.stdin.read(1)  # trailing '~'
+                    return "pgup" if code == "5" else "pgdn"
+                return {"A": "up", "B": "down", "H": "home", "F": "end"}.get(code)
+            return None
+        if ch in ("q", "Q", "\x03"):
+            return "quit"
+        return ch
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
-    return False
 
 
 def run_tui(folder, interval, once):
@@ -431,32 +475,86 @@ def run_tui(folder, interval, once):
 
     if once or not is_tty:
         size = shutil.get_terminal_size(fallback=(96, 36))
-        lines = render(folder, size.columns - 1, size.lines, pal)
+        lines, _ = render(folder, size.columns - 1, size.lines, pal, full_plan=True)
         print("\n".join(lines), flush=True)
         return
 
     # Alternate screen + hidden cursor for a clean, flicker-free live TUI.
     sys.stdout.write("\x1b[?1049h\x1b[?25l")
     sys.stdout.flush()
+    scroll = 0
+    following = True
     last_frame = None
     try:
         while True:
             size = shutil.get_terminal_size(fallback=(96, 36))
+            view_h = max(5, size.lines - 2)
             try:
-                lines = render(folder, size.columns - 1, size.lines, pal)
+                lines, anchors = render(folder, size.columns - 1, size.lines, pal, full_plan=True)
             except OSError:
-                # Windows briefly locks a file while it is replaced atomically.
-                if quit_pressed(interval):
+                if read_key(interval) == "quit":
                     break
                 continue
-            footer = pal.dim(f"  {folder / 'progress.json'}  ·  Press q or Ctrl+C to quit")
-            frame = "\n".join([*lines, "", footer])
+
+            max_scroll = max(0, len(lines) - view_h)
+            if following and "current" in anchors:
+                target = anchors["current"] - view_h // 2
+                scroll = max(0, min(max_scroll, target))
+            else:
+                scroll = max(0, min(max_scroll, scroll))
+
+            visible = lines[scroll : scroll + view_h]
+            if len(visible) < view_h:
+                visible = visible + [""] * (view_h - len(visible))
+
+            end_line = min(len(lines), scroll + view_h)
+            pos = f"{scroll + 1}-{end_line}/{len(lines)}" if len(lines) > view_h else "All"
+            follow_tag = pal.cyan("Follow:ON") if following else pal.dim("Follow:OFF")
+            hints = pal.dim("↑↓/jk Scroll · PgUp/Dn · f Follow · 1-5 Jump · q Quit")
+            footer = f"  {pal.dim(pos)}  {follow_tag}  ·  {hints}"
+
+            frame = "\n".join([*visible, "", footer])
             if frame != last_frame:
-                sys.stdout.write("\x1b[H\x1b[2J" + frame + "\n")
+                sys.stdout.write("\x1b[H\x1b[2J" + frame)
                 sys.stdout.flush()
                 last_frame = frame
-            if quit_pressed(interval):
+
+            key = read_key(interval)
+            if key is None:
+                continue
+            if key == "quit":
                 break
+            if key in ("up", "k"):
+                following = False
+                scroll = max(0, scroll - 1)
+            elif key in ("down", "j"):
+                following = False
+                scroll = min(max_scroll, scroll + 1)
+            elif key in ("pgup", "b"):
+                following = False
+                scroll = max(0, scroll - max(1, view_h - 2))
+            elif key in ("pgdn", " "):
+                following = False
+                scroll = min(max_scroll, scroll + max(1, view_h - 2))
+            elif key in ("home", "g"):
+                following = False
+                scroll = 0
+            elif key in ("end", "G"):
+                following = False
+                scroll = max_scroll
+            elif key in ("f", "F"):
+                following = not following
+            elif key in ("1", "2", "3", "4", "5") and key in anchors:
+                following = False
+                scroll = max(0, min(max_scroll, anchors[key]))
+            elif key == "\t":
+                # Cycle through available sections.
+                stops = sorted({anchors[k] for k in ("1", "2", "3", "4", "5") if k in anchors})
+                following = False
+                next_stop = next((s for s in stops if s > scroll), stops[0] if stops else 0)
+                scroll = max(0, min(max_scroll, next_stop))
+            elif key in ("r", "R"):
+                last_frame = None
     except KeyboardInterrupt:
         pass
     finally:
