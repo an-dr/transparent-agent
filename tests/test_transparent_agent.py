@@ -82,6 +82,7 @@ class TransparentAgent(unittest.TestCase):
 
         self.run_script("finish")
         self.assertEqual(self.read()["state"], "finished")
+        self.assertEqual(set(self.states().values()), {"done"})
         self.assertIn("finishedAt", self.read())
         self.assertTrue(self.page.exists())
         self.assertFalse(self.agents.exists())

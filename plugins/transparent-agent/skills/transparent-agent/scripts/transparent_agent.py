@@ -635,6 +635,9 @@ def finish(workspace, _arguments):
     remove_section(workspace)
     if progress["state"] != "finished":
         progress["state"] = "finished"
+        for part in progress.get("plan", []):
+            if part["state"] == "current":
+                part["state"] = "done"
         progress.pop("waitingFor", None)
         progress.pop("step", None)
         progress["finishedAt"] = now_text()

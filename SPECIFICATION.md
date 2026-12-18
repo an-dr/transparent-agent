@@ -43,7 +43,7 @@ Another agent, or a new session of the same one, continues the work when the per
 
 ### Finish
 
-Before reporting the work as finished or abandoned, set `state` to `finished` and `finishedAt` to the time, remove `waitingFor` and `step`, and remove the temporary section if there is one. Keep the progress file, the page, and the extensions: the person reads the results there, builds on them, or objects to a decision.
+Before reporting the work as finished or abandoned, set `state` to `finished` and `finishedAt` to the time, mark the current part of the plan done, remove `waitingFor` and `step`, and remove the temporary section if there is one. Keep the progress file, the page, and the extensions: the person reads the results there, builds on them, or objects to a decision.
 
 ### Clear
 
