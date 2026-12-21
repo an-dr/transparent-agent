@@ -14,10 +14,10 @@ It needs Python 3.9 or later, Git, and nothing else.
 
 The standard and the skill each have their own version, by [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-| Version of   | Written in                                                                                | Tag                |
-| ------------ | ----------------------------------------------------------------------------------------- | ------------------ |
-| the standard | `SPECIFICATION.md`                                                                        | `v<version>`       |
-| the skill    | `plugins/transparent-agent/plugin.json`, and `metadata.version` in the skill's `SKILL.md` | `skill-v<version>` |
+| Version of   | Written in                                                                                                        | Tag                |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- | ------------------ |
+| the standard | `SPECIFICATION.md`, `metadata.spec-version` in `SKILL.md`, and `SPEC_VERSION` in `transparent_agent.py`           | `v<version>`       |
+| the skill    | `plugins/transparent-agent/plugin.json`, `metadata.version` in `SKILL.md`, and `SKILL_VERSION` in `transparent_agent.py` | `skill-v<version>` |
 
 Which number of the standard's version a change raises:
 
