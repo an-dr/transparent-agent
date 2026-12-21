@@ -26,26 +26,138 @@
   },
   "$defs": {
     "item": {
-      "description": "One line, or one line under a label.",
+      "description": "One line, one line under a label, a flow of stages, or a progress counter.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/line"
+        },
+        {
+          "type": "object",
+          "required": [
+            "label",
+            "text"
+          ],
+          "not": {
+            "required": [
+              "kind"
+            ]
+          },
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/line"
+            },
+            "text": {
+              "$ref": "#/$defs/line"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "steps"
+          ],
+          "properties": {
+            "kind": {
+              "const": "flow"
+            },
+            "label": {
+              "$ref": "#/$defs/line"
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/step"
+              },
+              "contains": {
+                "type": "object",
+                "required": [
+                  "state"
+                ],
+                "properties": {
+                  "state": {
+                    "const": "current"
+                  }
+                }
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "done",
+            "total"
+          ],
+          "properties": {
+            "kind": {
+              "const": "progress"
+            },
+            "label": {
+              "$ref": "#/$defs/line"
+            },
+            "done": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "text": {
+              "$ref": "#/$defs/line"
+            }
+          }
+        }
+      ]
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "name",
+        "state"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/line"
+        },
+        "state": {
+          "enum": [
+            "done",
+            "current",
+            "next"
+          ]
+        },
+        "status": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/line"
+            },
+            {
+              "maxLength": 32
+            }
+          ]
+        }
+      },
       "if": {
-        "type": "string"
+        "properties": {
+          "state": {
+            "const": "done"
+          }
+        },
+        "required": [
+          "state"
+        ]
       },
       "then": {
-        "$ref": "#/$defs/line"
-      },
-      "else": {
-        "type": "object",
-        "required": [
-          "label",
-          "text"
-        ],
-        "properties": {
-          "label": {
-            "$ref": "#/$defs/line"
-          },
-          "text": {
-            "$ref": "#/$defs/line"
-          }
+        "not": {
+          "required": [
+            "status"
+          ]
         }
       }
     },
