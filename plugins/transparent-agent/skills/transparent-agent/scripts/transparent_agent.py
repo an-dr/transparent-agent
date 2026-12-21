@@ -16,13 +16,21 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 FORMAT = 1
+SPEC_VERSION = "1.0.0"
+SKILL_VERSION = "1.1.0"
 STALE_AFTER = timedelta(minutes=30)
 PROGRESS = ".transparent-agent/progress.json"
+OPENER = ".transparent-agent/open-progress.py"
+# What the skill puts beside the progress file for a person: the terminal UI
+# script, with a .cmd launcher that opens it by a double-click on Windows.
+VIEWER = (OPENER, ".transparent-agent/open-progress.cmd")
+STATES = ("working", "waiting", "finished")
 SECTION_ID = "ai-progress"
 BEGIN = f"<!-- ai-section:begin id={SECTION_ID} mode=temporary -->"
 END = f"<!-- ai-section:end id={SECTION_ID} -->"
 EXTENSION = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 PART_STATES = ("done", "current", "next")
+MAX_STATUS_LENGTH = 32
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|\+00:00)")
 
 
@@ -148,21 +156,28 @@ def progress_problems(progress):
     if not is_line(progress.get("task")):
         problems.append("needs `task`, the work in one line")
     state = progress.get("state")
-    if state not in ("working", "waiting"):
-        problems.append("needs `state`, `working` or `waiting`")
+    if state not in STATES:
+        problems.append("needs `state`, `working`, `waiting`, or `finished`")
     if parse_time(progress.get("updatedAt")) is None:
         problems.append("needs `updatedAt`, RFC 3339 in UTC, such as 2026-12-15T16:20:00Z")
-    if "startedAt" in progress and parse_time(progress["startedAt"]) is None:
-        problems.append("`startedAt` must be RFC 3339 in UTC")
-    for name in ("doneWhen", "agent", "step"):
+    for name in ("startedAt", "finishedAt"):
+        if name in progress and parse_time(progress[name]) is None:
+            problems.append(f"`{name}` must be RFC 3339 in UTC")
+    for name in ("agent", "step"):
         if name in progress and not is_line(progress[name]):
             problems.append(f"`{name}` must be one line of text")
+    if "doneWhen" in progress and not is_lines(progress["doneWhen"]):
+        problems.append("`doneWhen` must be one line of text, or a list of them")
     if "plan" in progress:
         problems += plan_problems(progress["plan"])
-    for name in ("waitingFor", "decisions"):
-        value = progress.get(name, [])
-        if not isinstance(value, list) or not all(is_line(item) for item in value):
-            problems.append(f"`{name}` must be a list of one-line texts")
+    value = progress.get("waitingFor", [])
+    if not isinstance(value, list) or not all(is_line(item) for item in value):
+        problems.append("`waitingFor` must be a list of one-line texts")
+    value = progress.get("decisions", [])
+    if not isinstance(value, list) or not all(is_decision(item) for item in value):
+        problems.append(
+            "`decisions` must list one-line texts, or objects with a `text`, and an `at` and `agent` when known"
+        )
     names = progress.get("extensions", [])
     if not isinstance(names, list) or not all(is_extension_name(name) for name in names):
         problems.append("`extensions` must list names in lowercase, such as photo-sorter")
@@ -170,20 +185,72 @@ def progress_problems(progress):
         problems.append("`extensions` names one twice")
     if state == "waiting" and not progress.get("waitingFor"):
         problems.append("is `waiting`, so `waitingFor` must say for what")
-    if state == "working" and progress.get("waitingFor"):
-        problems.append("is `working`, so `waitingFor` must go")
+    if state != "waiting" and progress.get("waitingFor"):
+        problems.append(f"is `{state}`, so `waitingFor` must go")
+    if "finishedAt" in progress and state != "finished":
+        problems.append("`finishedAt` belongs only to finished work")
     return problems
+
+
+def is_lines(value):
+    """One line, or a list of at least one."""
+    if isinstance(value, list):
+        return len(value) > 0 and all(is_line(item) for item in value)
+    return is_line(value)
+
+
+def is_decision(value):
+    """One line, or one line with when and by whom it was decided."""
+    if isinstance(value, dict):
+        return (
+            is_line(value.get("text"))
+            and ("at" not in value or parse_time(value["at"]) is not None)
+            and ("agent" not in value or is_line(value["agent"]))
+        )
+    return is_line(value)
+
+
+def decision_text(value):
+    return value["text"] if isinstance(value, dict) else value
 
 
 def is_extension_name(value):
     return isinstance(value, str) and EXTENSION.fullmatch(value) is not None
 
 
+def is_non_bool_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def is_item(value):
-    """One line, or one line under a label."""
+    """One line, one line under a label, a flow of stages, or a progress counter."""
     if isinstance(value, dict):
-        return is_line(value.get("label")) and is_line(value.get("text"))
+        kind = value.get("kind")
+        if kind is None:
+            return is_line(value.get("label")) and is_line(value.get("text"))
+        if kind == "flow":
+            steps = value.get("steps")
+            return (
+                ("label" not in value or is_line(value["label"]))
+                and isinstance(steps, list)
+                and len(steps) > 0
+                and not plan_problems(steps)
+            )
+        if kind == "progress":
+            return (
+                ("label" not in value or is_line(value["label"]))
+                and ("text" not in value or is_line(value["text"]))
+                and is_non_bool_int(value.get("done"))
+                and is_non_bool_int(value.get("total"))
+                and value["done"] >= 0
+                and value["total"] >= 1
+            )
+        return False
     return is_line(value)
+
+
+def is_step_status(value):
+    return is_line(value) and len(value) <= MAX_STATUS_LENGTH
 
 
 def plan_problems(plan):
@@ -192,9 +259,16 @@ def plan_problems(plan):
         for part in plan
     ):
         return ["`plan` must list parts, each with a `name` and a `state`: done, current, or next"]
+    problems = []
     if sum(part["state"] == "current" for part in plan) > 1:
-        return ["`plan` has more than one current part"]
-    return []
+        problems.append("`plan` has more than one current part")
+    for part in plan:
+        if "status" in part:
+            if not is_step_status(part["status"]):
+                problems.append(f"`plan` part `{part['name']}` has an invalid `status` (1–3 words, max {MAX_STATUS_LENGTH} chars)")
+            elif part["state"] == "done":
+                problems.append(f"`plan` part `{part['name']}` is done, so `status` must be cleared")
+    return problems
 
 
 def extension_problems(name, extension):
@@ -208,7 +282,7 @@ def extension_problems(name, extension):
         problems.append("needs `title`, a heading in one line")
     items = extension.get("items", [])
     if not isinstance(items, list) or not all(is_item(item) for item in items):
-        problems.append("`items` must be a list of one-line texts, or of a `label` and a `text`")
+        problems.append("`items` must list one-line texts, `{label, text}`, `{kind: 'flow', steps}`, or `{kind: 'progress', done, total}`")
     if not isinstance(extension.get("keep", False), bool):
         problems.append("`keep` must be true or false")
     return problems
@@ -296,12 +370,17 @@ def running(workspace):
     progress = read_progress(workspace)
     if progress is None:
         raise Refused("no work is running here; use `start` first")
+    if progress["state"] == "finished":
+        raise Refused(
+            "the work here is finished; `take-over` reopens it, and `clear` removes it once the user agrees"
+        )
     return progress
 
 
 def is_stale(progress):
-    """Waiting work never is: a person may answer the next day."""
-    if progress["state"] == "waiting":
+    """Waiting work never is: a person may answer the next day. Finished work
+    is not running at all."""
+    if progress["state"] != "working":
         return False
     return datetime.now(timezone.utc) - parse_time(progress["updatedAt"]) > STALE_AFTER
 
@@ -311,14 +390,40 @@ def describe(progress):
     plan = progress.get("plan", [])
     for number, part in enumerate(plan, 1):
         if part["state"] == "current":
-            line += f"; {part['name']} ({number} of {len(plan)})"
+            badge = f" [{part['status']}]" if "status" in part else ""
+            line += f"; {part['name']}{badge} ({number} of {len(plan)})"
     if "agent" in progress:
         line = f"{progress['agent']}: {line}"
     if progress["state"] == "waiting":
         line += "; waiting for you: " + "; ".join(progress["waitingFor"])
+    if progress["state"] == "finished":
+        line += f"; finished at {progress.get('finishedAt', progress['updatedAt'])}"
     if is_stale(progress):
         line += f"; stale since {progress['updatedAt']}"
     return line
+
+
+# The progress viewer
+
+
+def asset_bytes(file):
+    asset = Path(__file__).resolve().parent.parent / "assets" / Path(file).name
+    return asset.read_bytes()
+
+
+def set_viewer(workspace):
+    """Puts the terminal UI script beside the progress file."""
+    for file in VIEWER:
+        path = inside(workspace, file)
+        text = asset_bytes(file)
+        if not (path.exists() and path.read_bytes() == text):
+            exclude_from_git(workspace, file)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text)
+        if file.endswith(".py") and os.name != "nt":
+            mode = path.stat().st_mode
+            if not (mode & 0o111):
+                os.chmod(path, mode | 0o111)
 
 
 # The temporary section
@@ -387,6 +492,11 @@ OPTIONS = {
 }
 
 
+def done_when(conditions):
+    """One condition stays a line; more make a list."""
+    return conditions[0] if len(conditions) == 1 else list(conditions)
+
+
 def parts(names, state):
     return [{"name": name, "state": state} for name in names]
 
@@ -395,10 +505,22 @@ def set_plan(progress, names, done_names=None):
     """Replaces what is not done yet and begins with the first of it. What is
     done stays, unless it is named anew."""
     if done_names is None:
-        done = [part for part in progress.get("plan", []) if part["state"] == "done"]
+        done = [{"name": part["name"], "state": "done"} for part in progress.get("plan", []) if part["state"] == "done"]
     else:
         done = parts(done_names, "done")
     progress["plan"] = done + parts(names[:1], "current") + parts(names[1:], "next")
+
+
+def set_current_status(progress, status_text):
+    """Sets or clears the short progress status on the current plan part."""
+    for part in progress.get("plan", []):
+        if part["state"] == "current":
+            if status_text == "":
+                part.pop("status", None)
+            else:
+                part["status"] = status_text
+            return
+    raise Refused("--status needs a current part in the plan")
 
 
 def go_on(progress):
@@ -409,6 +531,7 @@ def go_on(progress):
     for part in plan:
         if part["state"] == "current":
             part["state"] = "done"
+            part.pop("status", None)
     for part in plan:
         if part["state"] == "next":
             part["state"] = "current"
@@ -430,6 +553,12 @@ def start(workspace, arguments):
             other = read_progress(workspace)
         except Refused as problem:
             raise Refused(f"{problem}. Ask the user, then repair it or use --replace") from problem
+        if other is not None and other["state"] == "finished":
+            raise Refused(
+                f"finished work is kept here for the user: {describe(other)}. "
+                "Ask the user whether it may go: then `clear` removes it, or `start --replace` "
+                "drops it for yours; `take-over` reopens it"
+            )
         if other is not None and not is_stale(other):
             raise Refused(
                 f"other work is running: {describe(other)}. "
@@ -442,8 +571,12 @@ def start(workspace, arguments):
     for option, name in OPTIONS.items():
         if given[option] is not None:
             progress[name] = given[option]
+    if "doneWhen" in progress:
+        progress["doneWhen"] = done_when(progress["doneWhen"])
     if arguments.plan is not None:
         set_plan(progress, arguments.plan, arguments.done)
+    if arguments.status is not None:
+        set_current_status(progress, arguments.status)
     remove_extensions(workspace)
     # Their owners kept them for later work, such as this.
     kept = [name for name in extension_names(workspace) if is_extension_name(name)]
@@ -451,6 +584,7 @@ def start(workspace, arguments):
         progress["extensions"] = kept
     exclude_from_git(workspace, PROGRESS)
     write_progress(workspace, progress)
+    set_viewer(workspace)
     if arguments.no_section:
         remove_section(workspace)
     else:
@@ -464,7 +598,7 @@ def update(workspace, arguments):
     if arguments.task is not None:
         progress["task"] = arguments.task
     if arguments.done_when is not None:
-        progress["doneWhen"] = arguments.done_when
+        progress["doneWhen"] = done_when(arguments.done_when)
     progress["state"] = "working"
     progress.pop("waitingFor", None)
     if arguments.next:
@@ -476,7 +610,10 @@ def update(workspace, arguments):
         progress.pop("step", None)
     if arguments.step is not None:
         progress["step"] = arguments.step
+    if arguments.status is not None:
+        set_current_status(progress, arguments.status)
     write_progress(workspace, progress)
+    set_viewer(workspace)
     print(describe(progress))
 
 
@@ -489,12 +626,19 @@ def wait(workspace, arguments):
 
 
 def take_over(workspace, arguments):
-    progress = running(workspace)
+    progress = read_progress(workspace)
+    if progress is None:
+        raise Refused("no work is running here; use `start` first")
+    if progress["state"] == "finished":
+        # The user builds on finished work, or objects to it.
+        progress["state"] = "working"
+        progress.pop("finishedAt", None)
     progress["agent"] = arguments.agent
     write_progress(workspace, progress)
+    set_viewer(workspace)
     print(describe(progress))
     for decision in progress.get("decisions", []):
-        print(f"Decided: {decision}")
+        print(f"Decided: {decision_text(decision)}")
 
 
 def extend(workspace, arguments):
@@ -508,9 +652,17 @@ def extend(workspace, arguments):
     extension = read_extension(workspace, arguments.name) or {}
     if arguments.title is not None:
         extension["title"] = arguments.title
-    if arguments.items is not None or arguments.labelled is not None:
+    if arguments.items_json is not None or arguments.items is not None or arguments.labelled is not None:
+        parsed_json = []
+        if arguments.items_json is not None:
+            try:
+                parsed_json = json.loads(arguments.items_json)
+            except ValueError as error:
+                raise Refused(f"--items-json is not valid JSON: {error}") from error
+            if not isinstance(parsed_json, list):
+                raise Refused("--items-json must be a JSON list")
         labelled = [{"label": label, "text": text} for label, text in arguments.labelled or []]
-        extension["items"] = [*(arguments.items or []), *labelled]
+        extension["items"] = [*parsed_json, *(arguments.items or []), *labelled]
     problems = extension_problems(arguments.name, extension)
     if problems:
         raise Refused(f"the extension {arguments.name} " + "; ".join(problems))
@@ -530,7 +682,10 @@ def decide(workspace, arguments):
     if not arguments.decision and not arguments.replace:
         raise Refused("say what you decided")
     before = [] if arguments.replace else progress.get("decisions", [])
-    progress["decisions"] = [*before, *arguments.decision]
+    made = {"at": now_text()}
+    if "agent" in progress:
+        made["agent"] = progress["agent"]
+    progress["decisions"] = [*before, *({"text": text, **made} for text in arguments.decision)]
     write_progress(workspace, progress)
     print(describe(progress))
 
@@ -541,16 +696,60 @@ def status(workspace, _arguments):
 
 
 def finish(workspace, _arguments):
+    """Marks the work finished and keeps it, so the user can read it, build on
+    it, or object to a decision. Only `clear` removes it."""
     refuse_foreign(workspace)
+    progress = read_progress(workspace)
+    if progress is None:
+        raise Refused("no work is running here; there is nothing to finish")
+    remove_section(workspace)
+    if progress["state"] != "finished":
+        progress["state"] = "finished"
+        for part in progress.get("plan", []):
+            if part["state"] == "current":
+                part["state"] = "done"
+                part.pop("status", None)
+        progress.pop("waitingFor", None)
+        progress.pop("step", None)
+        progress["finishedAt"] = now_text()
+        write_progress(workspace, progress)
+    set_viewer(workspace)
+    print(f"Finished. Kept for the user: {workspace / PROGRESS}")
+    print(f"The user opens it with {workspace / OPENER}; run `clear` only once they agree.")
+
+
+def clear(workspace, _arguments):
+    """Removes finished work; run it only when the user agrees."""
+    refuse_foreign(workspace)
+    try:
+        progress = read_progress(workspace)
+    except Refused:
+        progress = None
+    if progress is not None and progress["state"] != "finished":
+        raise Refused("the work here is not finished; run `finish` first, or ask the user")
     remove_section(workspace)
     remove_extensions(workspace)
-    path = inside(workspace, PROGRESS)
-    path.unlink(missing_ok=True)
-    if path.parent.is_dir() and not any(path.parent.iterdir()):
-        path.parent.rmdir()
-    print("Finished.")
+    inside(workspace, PROGRESS).unlink(missing_ok=True)
+    for file in VIEWER:
+        inside(workspace, file).unlink(missing_ok=True)
+    folder = inside(workspace, ".transparent-agent")
+    if folder.is_dir() and not any(folder.iterdir()):
+        folder.rmdir()
+    print("Cleared.")
     for name in extension_names(workspace):
         print(f"Kept for its owner: {workspace / extension_file(name)}")
+
+
+def view(workspace, arguments):
+    """Runs the live terminal UI for .transparent-agent/progress.json."""
+    set_viewer(workspace)
+    script = inside(workspace, OPENER)
+    command = [sys.executable, str(script), str(inside(workspace, ".transparent-agent")), "--interval", str(arguments.interval)]
+    if arguments.once:
+        command.append("--once")
+    done = subprocess.run(command)
+    if done.returncode != 0:
+        raise SystemExit(done.returncode)
 
 
 def check(workspace, _arguments):
@@ -571,20 +770,25 @@ def workspace_problems(workspace):
         yield str(problem)
     if progress is not None and is_stale(progress):
         yield f"{PROGRESS} is stale; run `update`, or `finish` if the work is over"
+    for file in VIEWER:
+        path = inside(workspace, file)
+        if progress is not None and path.exists() and path.read_bytes() != asset_bytes(file):
+            yield f"{file} is not this skill's; run `update` to put it back"
     try:
         agents = read_text(inside(workspace, "AGENTS.md")) or ""
         section = find_section(agents)
     except Refused as problem:
         yield str(problem)
     else:
-        if section is not None and not has_file:
+        if section is not None and (not has_file or (progress or {}).get("state") == "finished"):
             yield "AGENTS.md has the temporary section, but no work is running; run `finish`"
         elif section is not None and agents[section[1] :].strip():
             yield "the temporary section must be the last in AGENTS.md; move it to the end"
     if BEGIN in (git(workspace, "show", ":./AGENTS.md") or ""):
         yield "the temporary section is staged or committed in AGENTS.md; take it out"
-    if (git(workspace, "ls-files", "--", PROGRESS) or "").strip():
-        yield f"{PROGRESS} is staged or committed; run `git rm --cached {PROGRESS}`"
+    for file in (PROGRESS, *VIEWER):
+        if (git(workspace, "ls-files", "--", file) or "").strip():
+            yield f"{file} is staged or committed; run `git rm --cached {file}`"
     found = extension_names(workspace)
     for name in found:
         try:
@@ -608,12 +812,21 @@ def parse(arguments):
     parser = argparse.ArgumentParser(
         description="Report an AI agent's work in a folder, by the Transparent Agent standard."
     )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"transparent-agent skill {SKILL_VERSION} (spec {SPEC_VERSION}, format {FORMAT})",
+    )
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--workspace", metavar="FOLDER", help="the folder the work is in")
     work = argparse.ArgumentParser(add_help=False)
     work.add_argument("--plan", nargs="+", metavar="PART", help="what is left to do, in order")
     work.add_argument("--done", nargs="*", metavar="PART", help="with --plan: what is done already, in order")
     work.add_argument("--step", help="what happens now")
+    work.add_argument(
+        "--status",
+        help="short progress status of the current step (1–3 words, e.g. Analysis, Design, Implementation, Testing, Review, Documentation)",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
     def add(run, text, *parents):
@@ -623,13 +836,13 @@ def parse(arguments):
 
     command = add(start, "begin to report work", work)
     command.add_argument("--task", required=True, help="the work in one line")
-    command.add_argument("--done-when", help="what will be true when it is finished")
+    command.add_argument("--done-when", nargs="+", metavar="CONDITION", help="what will be true when it is finished, one condition each")
     command.add_argument("--agent", help="your tool's name")
     command.add_argument("--replace", action="store_true", help="take the place of other work")
     command.add_argument("--no-section", action="store_true", help="leave AGENTS.md alone")
     command = add(update, "say what happens now", work)
     command.add_argument("--task", help="the work in one line, when it changed")
-    command.add_argument("--done-when", help="what will be true when it is finished, when it changed")
+    command.add_argument("--done-when", nargs="+", metavar="CONDITION", help="what will be true when it is finished, when it changed")
     command.add_argument("--next", action="store_true", help="the current part of the plan is done")
     command = add(wait, "say what the person must answer")
     command.add_argument("question", nargs="+")
@@ -640,12 +853,17 @@ def parse(arguments):
     command.add_argument("--title", help="a heading for the user")
     command.add_argument("--items", nargs="*", metavar="LINE", help="the lines under it")
     command.add_argument("--labelled", nargs=2, action="append", metavar=("LABEL", "LINE"), help="a line under a label; repeat it for more")
+    command.add_argument("--items-json", metavar="JSON", help="JSON array of items (plain lines, labelled, flow, or progress)")
     command = add(decide, "say what you chose that the person may object to")
     command.add_argument("decision", nargs="*")
     command.add_argument("--replace", action="store_true", help="these take the place of all before")
     add(status, "print the work in one line")
     add(check, "find what breaks the standard")
-    add(finish, "stop reporting and clean up")
+    add(finish, "mark the work finished and keep it for the user")
+    add(clear, "remove finished work, once the user agrees")
+    command = add(view, "open the live terminal UI for the progress file")
+    command.add_argument("--interval", type=float, default=1.0, help="seconds between refreshes")
+    command.add_argument("--once", action="store_true", help="print once and exit")
     return parser.parse_args(arguments)
 
 
