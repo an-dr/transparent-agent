@@ -28,6 +28,9 @@ VIEWER = (OPENER, ".transparent-agent/open-progress.cmd")
 # Each record is a folder there, named by the time its work was moved.
 HISTORY = ".transparent-agent/history"
 RECORD = re.compile(r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ(-\d+)?")
+SCREENSHOTS = ".transparent-agent/screenshots"
+# Paths that lead, or might lead, out of the workspace.
+OUTSIDE = re.compile(r"^/|^[A-Za-z]:|\\|(^|/)\.\.(/|$)")
 STATES = ("working", "waiting", "finished")
 SECTION_ID = "ai-progress"
 BEGIN = f"<!-- ai-section:begin id={SECTION_ID} mode=temporary -->"
@@ -267,6 +270,11 @@ def plan_problems(plan):
     if sum(part["state"] == "current" for part in plan) > 1:
         problems.append("`plan` has more than one current part")
     for part in plan:
+        shots = part.get("screenshots", [])
+        if not isinstance(shots, list) or not all(is_line(shot) and not OUTSIDE.search(shot) for shot in shots):
+            problems.append(
+                f"`plan` part `{part['name']}`: `screenshots` must list paths inside the workspace, relative to it, with / between folders"
+            )
         if "status" in part:
             if not is_step_status(part["status"]):
                 problems.append(f"`plan` part `{part['name']}` has an invalid `status` (1–3 words, max {MAX_STATUS_LENGTH} chars)")
@@ -462,12 +470,38 @@ def set_aside(workspace):
         for file in files:
             source = inside(workspace, file)
             shutil.copy2(source, staging / source.name)
+        shots = inside(workspace, SCREENSHOTS)
+        if shots.is_dir():
+            shutil.copytree(shots, staging / shots.name)
+            try:
+                progress = read_progress(workspace)
+            except Refused:
+                pass  # A file that cannot be read keeps its bytes.
+            else:
+                move_screenshots(progress, SCREENSHOTS, f"{HISTORY}/{name}/{shots.name}")
+                write_text(staging / "progress.json", json.dumps(progress, ensure_ascii=False, indent=2) + "\n")
         replace(staging, history / name)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     for file in files:
         inside(workspace, file).unlink()
+    remove_screenshots(workspace)
     print(f"Moved to the history: {name}")
+
+
+def move_screenshots(progress, old, new):
+    """Changes the paths in the plan when the folder they lead to moves."""
+    for part in progress.get("plan", []):
+        if "screenshots" in part:
+            part["screenshots"] = [
+                new + shot[len(old) :] if shot.startswith(f"{old}/") else shot for shot in part["screenshots"]
+            ]
+
+
+def remove_screenshots(workspace):
+    folder = inside(workspace, SCREENSHOTS)
+    if folder.is_dir():
+        shutil.rmtree(folder)
 
 
 def bring_back(workspace, name):
@@ -489,6 +523,11 @@ def bring_back(workspace, name):
     here = extension_names(workspace)
     listed = [known for known in progress.get("extensions", []) if known in here]
     progress["extensions"] = listed + [other for other in here if is_extension_name(other) and other not in listed]
+    shots = folder / Path(SCREENSHOTS).name
+    if shots.is_dir():
+        exclude_from_git(workspace, SCREENSHOTS)
+        shutil.copytree(shots, inside(workspace, SCREENSHOTS), dirs_exist_ok=True)
+        move_screenshots(progress, f"{HISTORY}/{name}/{shots.name}", SCREENSHOTS)
     exclude_from_git(workspace, PROGRESS)
     write_progress(workspace, progress)
     remove_record(workspace, name)
@@ -601,12 +640,17 @@ def parts(names, state):
 
 def set_plan(progress, names, done_names=None):
     """Replaces what is not done yet and begins with the first of it. What is
-    done stays, unless it is named anew."""
+    done stays, unless it is named anew. A part that keeps its name keeps its
+    screenshots."""
+    shots = {part["name"]: part["screenshots"] for part in progress.get("plan", []) if "screenshots" in part}
     if done_names is None:
         done = [{"name": part["name"], "state": "done"} for part in progress.get("plan", []) if part["state"] == "done"]
     else:
         done = parts(done_names, "done")
     progress["plan"] = done + parts(names[:1], "current") + parts(names[1:], "next")
+    for part in progress["plan"]:
+        if part["name"] in shots:
+            part["screenshots"] = shots.pop(part["name"])
 
 
 def set_current_status(progress, status_text):
@@ -795,6 +839,32 @@ def decide(workspace, arguments):
     print(describe(progress))
 
 
+def screenshot(workspace, arguments):
+    """Adds images that confirm the result of the current part."""
+    progress = running(workspace)
+    current = next((part for part in progress.get("plan", []) if part["state"] == "current"), None)
+    if current is None:
+        raise Refused("a screenshot needs a current part in the plan")
+    shots = current.setdefault("screenshots", [])
+    for given in arguments.path:
+        # A path is meant from where the agent is, or from the workspace.
+        for base in (Path("."), workspace):
+            path = (base / given).resolve()
+            if path.is_file():
+                break
+        else:
+            raise Refused(f"there is no file {given}")
+        if not path.is_relative_to(workspace):
+            raise Refused(f"{given} is outside the workspace; copy it to {SCREENSHOTS} first")
+        shot = path.relative_to(workspace).as_posix()
+        if shot.startswith(f"{SCREENSHOTS}/"):
+            exclude_from_git(workspace, SCREENSHOTS)
+        if shot not in shots:
+            shots.append(shot)
+    write_progress(workspace, progress)
+    print(describe(progress))
+
+
 def status(workspace, _arguments):
     progress = read_progress(workspace)
     print("No work is running." if progress is None else describe(progress))
@@ -850,6 +920,7 @@ def clear(workspace, arguments):
         raise Refused("the work here is not finished; run `finish` first, or ask the user")
     remove_section(workspace)
     remove_extensions(workspace)
+    remove_screenshots(workspace)
     inside(workspace, PROGRESS).unlink(missing_ok=True)
     for file in VIEWER:
         inside(workspace, file).unlink(missing_ok=True)
@@ -913,8 +984,13 @@ def workspace_problems(workspace):
     for file in (PROGRESS, *VIEWER):
         if (git(workspace, "ls-files", "--", file) or "").strip():
             yield f"{file} is staged or committed; run `git rm --cached {file}`"
-    if (git(workspace, "ls-files", "--", HISTORY) or "").strip():
-        yield f"{HISTORY} is staged or committed; run `git rm -r --cached {HISTORY}`"
+    for folder in (HISTORY, SCREENSHOTS):
+        if (git(workspace, "ls-files", "--", folder) or "").strip():
+            yield f"{folder} is staged or committed; run `git rm -r --cached {folder}`"
+    for part in (progress or {}).get("plan", []):
+        for shot in part.get("screenshots", []):
+            if not (workspace / shot).is_file():
+                yield f"the screenshot {shot} of `{part['name']}` is missing"
     found = extension_names(workspace)
     for name in found:
         try:
@@ -984,6 +1060,8 @@ def parse(arguments):
     command = add(decide, "say what you chose that the person may object to")
     command.add_argument("decision", nargs="*")
     command.add_argument("--replace", action="store_true", help="these take the place of all before")
+    command = add(screenshot, "add images that confirm the result of the current part")
+    command.add_argument("path", nargs="+", help="an image inside the workspace")
     add(status, "print the work in one line")
     add(check, "find what breaks the standard")
     add(finish, "mark the work finished and keep it for the user")
