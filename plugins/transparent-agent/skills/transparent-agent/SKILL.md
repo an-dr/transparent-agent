@@ -1,6 +1,6 @@
 ---
 name: transparent-agent
-description: Report your work in any folder through .transparent-agent/progress.json, so that people, applications, and other agents can follow it. Use at the start of work that takes several steps or may wait for the user, in a repository or any other folder, when .transparent-agent/progress.json exists, or when AGENTS.md has an "AI work in progress" section.
+description: Report your work in any folder through .transparent-agent/progress.json, so that people, applications, and other agents can follow it, and review on request whether another skill contradicts this standard. Use at the start of work that takes several steps or may wait for the user, in a repository or any other folder, when .transparent-agent/progress.json exists, or when AGENTS.md has an "AI work in progress" section.
 metadata:
   version: "1.1.0"
   spec-version: "1.0.0"
@@ -32,6 +32,8 @@ Run it inside the folder you work in, or name that folder with `--workspace <fol
 8. **Finish**, before you report the work as finished or abandoned: `finish`. It refuses while later steps of the plan are left: do them, or drop what is not needed with `update --plan`. Only for work that is given up, run `finish --unfinished`, which leaves those steps visible as not done. It keeps the progress for the user to read, build on, or object to; tell them that double-clicking `.transparent-agent/open-progress.cmd` on Windows, or running `python .transparent-agent/open-progress.py`, opens the live terminal UI for it. `take-over` reopens finished work.
 9. **Clear** only when the user agrees that the finished work may go: `clear`. Never delete the files yourself. `clear --record <name>` deletes one record of earlier work, by the same rule.
 10. **Earlier work**: `history` lists the records, `view --record <name>` shows one to the user, and `take-over --record <name>` goes on with it.
+
+**When the user asks whether a skill or workflow contradicts this standard**, follow [references/review-skill.md](references/review-skill.md). Never start such a review by yourself.
 
 Put no secrets in any of these texts: other programs show them.
 
