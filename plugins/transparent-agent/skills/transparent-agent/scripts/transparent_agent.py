@@ -20,6 +20,8 @@ FORMAT = 1
 SPEC_VERSION = "1.0.0"
 SKILL_VERSION = "1.1.0"
 STALE_AFTER = timedelta(minutes=30)
+# From this age on, a step that did not change is worth a word.
+SAME_STEP_AFTER = timedelta(minutes=15)
 PROGRESS = ".transparent-agent/progress.json"
 OPENER = ".transparent-agent/open-progress.py"
 # What the skill puts beside the progress file for a person: the terminal UI
@@ -167,7 +169,7 @@ def progress_problems(progress):
         problems.append("needs `state`, `working`, `waiting`, or `finished`")
     if parse_time(progress.get("updatedAt")) is None:
         problems.append("needs `updatedAt`, RFC 3339 in UTC, such as 2026-12-15T16:20:00Z")
-    for name in ("startedAt", "finishedAt"):
+    for name in ("startedAt", "finishedAt", "stepSince"):
         if name in progress and parse_time(progress[name]) is None:
             problems.append(f"`{name}` must be RFC 3339 in UTC")
     for name in ("agent", "step"):
@@ -407,6 +409,22 @@ def is_stale(progress):
     return datetime.now(timezone.utc) - parse_time(progress["updatedAt"]) > STALE_AFTER
 
 
+def current_step(progress):
+    """What makes the step the same one, or None when there is no step."""
+    part = next((part for part in progress.get("plan", []) if part["state"] == "current"), {})
+    step = (part.get("name"), part.get("status"), progress.get("step"))
+    return step if any(step) else None
+
+
+def same_step_for(progress):
+    """How long the step stands still, in words; empty while that is not long."""
+    since = parse_time(progress.get("stepSince"))
+    if progress["state"] != "working" or since is None:
+        return ""
+    age = datetime.now(timezone.utc) - since
+    return f"same step for {int(age.total_seconds() // 60)} min" if age >= SAME_STEP_AFTER else ""
+
+
 def describe(progress, record=False):
     line = progress["task"]
     plan = progress.get("plan", [])
@@ -423,6 +441,8 @@ def describe(progress, record=False):
         line += "; waiting for you: " + "; ".join(progress["waitingFor"])
     if progress["state"] == "finished":
         line += f"; finished at {progress.get('finishedAt', progress['updatedAt'])}"
+    if same_step_for(progress):
+        line += f"; {same_step_for(progress)}"
     if is_stale(progress):
         line += f"; stale since {progress['updatedAt']}"
     return line
@@ -717,6 +737,8 @@ def start(workspace, arguments):
         set_plan(progress, arguments.plan, arguments.done)
     if arguments.status is not None:
         set_current_status(progress, arguments.status)
+    if current_step(progress) is not None:
+        progress["stepSince"] = progress["startedAt"]
     # Before the earlier work moves away: a mistake here must change nothing.
     refuse_problems({**progress, "updatedAt": now_text()})
     set_aside(workspace)
@@ -738,6 +760,7 @@ def start(workspace, arguments):
 def update(workspace, arguments):
     refuse_done_alone(arguments)
     progress = running(workspace)
+    before = current_step(progress) if progress["state"] == "working" else None
     if arguments.task is not None:
         progress["task"] = arguments.task
     if arguments.done_when is not None:
@@ -755,6 +778,13 @@ def update(workspace, arguments):
         progress["step"] = arguments.step
     if arguments.status is not None:
         set_current_status(progress, arguments.status)
+    if current_step(progress) is None:
+        progress.pop("stepSince", None)
+    elif current_step(progress) != before:
+        progress["stepSince"] = now_text()
+    else:
+        # A file from before this field says at least when the step was there.
+        progress.setdefault("stepSince", progress["updatedAt"])
     write_progress(workspace, progress)
     set_viewer(workspace)
     print(describe(progress))
@@ -886,6 +916,7 @@ def finish(workspace, _arguments):
                 part.pop("status", None)
         progress.pop("waitingFor", None)
         progress.pop("step", None)
+        progress.pop("stepSince", None)
         progress["finishedAt"] = now_text()
         write_progress(workspace, progress)
     set_viewer(workspace)
@@ -954,6 +985,9 @@ def check(workspace, _arguments):
     if problems:
         raise SystemExit(1)
     print("No problems.")
+    progress = read_progress(workspace)
+    if progress is not None and same_step_for(progress):
+        print(f"But it is the {same_step_for(progress)}: run `update` with what happens now.")
 
 
 def workspace_problems(workspace):

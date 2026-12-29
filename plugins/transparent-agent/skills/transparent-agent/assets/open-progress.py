@@ -20,6 +20,7 @@ from pathlib import Path
 
 FORMAT = 1
 STALE_AFTER = timedelta(minutes=30)
+SAME_STEP_AFTER = timedelta(minutes=15)
 NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 RECORD = re.compile(r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ(-\d+)?")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -384,6 +385,13 @@ def render(folder, width, height, pal, now=None, full_plan=True):
     if stale:
         header_lines.append(pal.yellow("No update for over 30 minutes — the agent may have stopped."))
 
+    if state == "working" and "stepSince" in progress:
+        try:
+            still = now - parse_utc(progress["stepSince"])
+        except (ValueError, TypeError):
+            still = timedelta()
+        if still >= SAME_STEP_AFTER:
+            header_lines.append(pal.yellow(f"Same step for {int(still.total_seconds() // 60)} min"))
     if records:
         header_lines += [pal.dim(line) for line in wrap_plain(earlier, inner)]
 
