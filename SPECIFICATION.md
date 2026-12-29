@@ -32,7 +32,8 @@ An agent reports work that takes several steps or may wait for a person. It need
 
 - Rewrite the progress file before starting work on the next step or a newly added step, when a part of the plan is done or its status changes, when the plan or the state changes, when a question for the person opens or closes, and before a step expected to take longer than ten minutes — so readers see live progress rather than updates only after work finishes.
 - Before asking something it cannot continue without, the agent sets `state` to `waiting` and lists the questions in `waitingFor`. Once they are answered, it sets `working` and removes `waitingFor`.
-- Say in `decisions` what it chose on its own where the person might have chosen otherwise, with when it decided and its own name, so the person can follow who decided what. Routine choices stay out.
+- Say in `decisions` what it chose on its own, or assumed without checking, where the person might have chosen otherwise, with when it decided and its own name. Routine choices stay out, and so does everything the person decided: their answers, instructions, and approvals never go there. This holds for a workflow that passes on decisions from its own records too.
+- Write work that will come but is not decided yet as a plan part named `[TBD: <what is expected, in one sentence>]`, such as `[TBD: The fix, once the cause is known.]`. Replace it with real parts before that work begins.
 - Replace the file in one step: write a temporary file beside it, then rename it over the old one. A reader then never sees half a file.
 - Put no secrets in it. Other programs show its text.
 - Commit neither the progress file nor the temporary section.
@@ -78,7 +79,7 @@ All text in the file was written by an agent. Show it as plain text, and never r
 | `plan`       | no       | list of objects | the concrete, work-specific steps in order, each with a `name`, a `state` (`done`, `current` for at most one, or `next`), and an optional short `status` (1–3 words, cleared when `done`); may be omitted or small early on and extended once the work is designed |
 | `step`       | no       | string          | what is happening now, in one line                                                                             |
 | `waitingFor` | no       | list of strings | what the person must answer or do; filled only, and always, when waiting                                       |
-| `decisions`  | no       | list            | choices the agent made that the person may object to, oldest first: see below                                  |
+| `decisions`  | no       | list            | choices and unchecked assumptions the agent made without the person, who may object to them, oldest first: see below                                  |
 | `extensions` | no       | list of strings | names of the [extensions](#extensions) to read, in the order to show them                                      |
 
 Each decision is an object with `text`, the choice in one line, `at`, when it was made in RFC 3339 in UTC, and `agent`, who made it, as in the `agent` field. Only `text` is required. A decision may also be a plain line, as files before version 1.0.0 have it.
