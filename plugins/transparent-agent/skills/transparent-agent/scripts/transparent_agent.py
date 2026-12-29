@@ -390,7 +390,8 @@ def write_progress(workspace, progress):
     write_text(inside(workspace, PROGRESS), text + "\n")
 
 
-def running(workspace):
+def running(workspace, arguments):
+    """The work that runs, now under the name of the agent that writes."""
     progress = read_progress(workspace)
     if progress is None:
         raise Refused("no work is running here; use `start` first")
@@ -398,7 +399,16 @@ def running(workspace):
         raise Refused(
             "the work here is finished; `take-over` reopens it, and `clear` removes it once the user agrees"
         )
+    sign(progress, arguments)
     return progress
+
+
+def sign(progress, arguments):
+    before = progress.get("agent")
+    if before is not None and before != arguments.agent:
+        # Told once the command succeeded.
+        arguments.handover = f"{arguments.agent} goes on with the work of {before}."
+    progress["agent"] = arguments.agent
 
 
 def is_stale(progress):
@@ -759,7 +769,7 @@ def start(workspace, arguments):
 
 def update(workspace, arguments):
     refuse_done_alone(arguments)
-    progress = running(workspace)
+    progress = running(workspace, arguments)
     before = current_step(progress) if progress["state"] == "working" else None
     if arguments.task is not None:
         progress["task"] = arguments.task
@@ -791,7 +801,7 @@ def update(workspace, arguments):
 
 
 def wait(workspace, arguments):
-    progress = running(workspace)
+    progress = running(workspace, arguments)
     progress["state"] = "waiting"
     progress["waitingFor"] = arguments.question
     write_progress(workspace, progress)
@@ -799,8 +809,6 @@ def wait(workspace, arguments):
 
 
 def take_over(workspace, arguments):
-    if not is_line(arguments.agent):
-        raise Refused("--agent needs your tool's name")
     # Before anything is written: broken markers stop the whole command.
     find_section(read_text(inside(workspace, "AGENTS.md")) or "")
     if arguments.record is not None:
@@ -826,7 +834,7 @@ def take_over(workspace, arguments):
 
 
 def extend(workspace, arguments):
-    progress = running(workspace)
+    progress = running(workspace, arguments)
     # Before a path is made of it.
     if not is_extension_name(arguments.name):
         raise Refused("an extension needs a name in lowercase, such as photo-sorter")
@@ -858,17 +866,17 @@ def extend(workspace, arguments):
     if arguments.name not in progress.get("extensions", []):
         progress["extensions"] = [*progress.get("extensions", []), arguments.name]
         write_progress(workspace, progress)
+    elif arguments.handover:
+        write_progress(workspace, progress)
     print(path)
 
 
 def decide(workspace, arguments):
-    progress = running(workspace)
+    progress = running(workspace, arguments)
     if not arguments.decision and not arguments.replace:
         raise Refused("say what you decided")
     before = [] if arguments.replace else progress.get("decisions", [])
-    made = {"at": now_text()}
-    if "agent" in progress:
-        made["agent"] = progress["agent"]
+    made = {"at": now_text(), "agent": arguments.agent}
     progress["decisions"] = [*before, *({"text": text, **made} for text in arguments.decision)]
     write_progress(workspace, progress)
     print(describe(progress))
@@ -876,7 +884,7 @@ def decide(workspace, arguments):
 
 def screenshot(workspace, arguments):
     """Adds images that confirm the result of the current part."""
-    progress = running(workspace)
+    progress = running(workspace, arguments)
     current = next((part for part in progress.get("plan", []) if part["state"] == "current"), None)
     if current is None:
         raise Refused("a screenshot needs a current part in the plan")
@@ -920,6 +928,7 @@ def finish(workspace, arguments):
         )
     remove_section(workspace)
     if progress["state"] != "finished":
+        sign(progress, arguments)
         progress["state"] = "finished"
         for part in progress.get("plan", []):
             if part["state"] == "current":
@@ -1074,6 +1083,8 @@ def parse(arguments):
         "--status",
         help="short progress status of the current step (1–3 words, e.g. Analysis, Design, Implementation, Testing, Review, Documentation)",
     )
+    name = argparse.ArgumentParser(add_help=False)
+    name.add_argument("--agent", help="your tool's name; required")
     commands = parser.add_subparsers(dest="command", required=True)
 
     def add(run, text, *parents):
@@ -1081,36 +1092,34 @@ def parse(arguments):
         command.set_defaults(run=run)
         return command
 
-    command = add(start, "begin to report work", work)
+    command = add(start, "begin to report work", work, name)
     command.add_argument("--task", required=True, help="the work in one line")
     command.add_argument("--done-when", nargs="+", metavar="CONDITION", help="what will be true when it is finished, one condition each")
-    command.add_argument("--agent", help="your tool's name")
     command.add_argument("--replace", action="store_true", help="take the place of other work, which moves to the history")
     command.add_argument("--no-section", action="store_true", help="leave AGENTS.md alone")
-    command = add(update, "say what happens now", work)
+    command = add(update, "say what happens now", work, name)
     command.add_argument("--task", help="the work in one line, when it changed")
     command.add_argument("--done-when", nargs="+", metavar="CONDITION", help="what will be true when it is finished, when it changed")
     command.add_argument("--next", action="store_true", help="the current part of the plan is done")
-    command = add(wait, "say what the person must answer")
+    command = add(wait, "say what the person must answer", name)
     command.add_argument("question", nargs="+")
-    command = add(take_over, "continue the work of another agent or session")
-    command.add_argument("--agent", required=True, help="your tool's name")
+    command = add(take_over, "continue the work of another agent or session", name)
     command.add_argument("--record", metavar="NAME", help="earlier work to go on with, as `history` names it")
     command.add_argument("--no-section", action="store_true", help="leave AGENTS.md alone when the work is reopened")
-    command = add(extend, "show something of your own workflow")
+    command = add(extend, "show something of your own workflow", name)
     command.add_argument("name", help="your workflow's name, such as photo-sorter")
     command.add_argument("--title", help="a heading for the user")
     command.add_argument("--items", nargs="*", metavar="LINE", help="the lines under it")
     command.add_argument("--labelled", nargs=2, action="append", metavar=("LABEL", "LINE"), help="a line under a label; repeat it for more")
     command.add_argument("--items-json", metavar="JSON", help="JSON array of items (plain lines, labelled, flow, or progress)")
-    command = add(decide, "say what you chose that the person may object to")
+    command = add(decide, "say what you chose that the person may object to", name)
     command.add_argument("decision", nargs="*")
     command.add_argument("--replace", action="store_true", help="these take the place of all before")
-    command = add(screenshot, "add images that confirm the result of the current part")
+    command = add(screenshot, "add images that confirm the result of the current part", name)
     command.add_argument("path", nargs="+", help="an image inside the workspace")
     add(status, "print the work in one line")
     add(check, "find what breaks the standard")
-    command = add(finish, "mark the work finished and keep it for the user")
+    command = add(finish, "mark the work finished and keep it for the user", name)
     command.add_argument("--unfinished", action="store_true", help="give the work up, with parts of the plan not done")
     add(history, "list the earlier work, the newest first")
     command = add(clear, "remove finished work, once the user agrees")
@@ -1126,11 +1135,17 @@ def main(arguments):
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
     given = parse(arguments)
+    given.handover = None
     try:
+        # Without the recorded name, which another agent would only copy.
+        if "agent" in given and not is_line(given.agent):
+            raise Refused(f"say who you are: add --agent \"<your tool's name>\" to `{given.command}`")
         given.run(find_workspace(given.workspace), given)
     except (Refused, OSError) as problem:
         print(f"transparent-agent: {problem}", file=sys.stderr)
         return 1
+    if given.handover:
+        print(given.handover)
     return 0
 
 

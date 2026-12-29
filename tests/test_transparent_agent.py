@@ -20,6 +20,19 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "plugins/transparent-agent/skills/transparent-agent/scripts/transparent_agent.py"
 
 
+# The commands that write progress, each with what it needs besides the agent's name.
+NAMED = {
+    "start": ["--task", "Other", "--replace"],
+    "update": ["--step", "Now"],
+    "wait": ["Which?"],
+    "decide": ["Copy"],
+    "extend": ["mine", "--title", "Mine"],
+    "screenshot": ["a.png"],
+    "take-over": [],
+    "finish": [],
+}
+
+
 class TransparentAgent(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -30,7 +43,9 @@ class TransparentAgent(unittest.TestCase):
         # The temporary folder must not count as part of a repository around it.
         self.environment = {**os.environ, "GIT_CEILING_DIRECTORIES": str(self.folder.parent)}
 
-    def run_script(self, *arguments, code=0):
+    def run_script(self, *arguments, code=0, agent="Tester"):
+        if arguments[0] in NAMED and "--agent" not in arguments and agent is not None:
+            arguments = (*arguments, "--agent", agent)
         done = subprocess.run(
             [sys.executable, str(SCRIPT), *arguments],
             cwd=self.folder,
@@ -296,6 +311,34 @@ class TransparentAgent(unittest.TestCase):
         self.git("add", ".")
         self.assertEqual(search(), ["AGENTS.md", "inner/AGENTS.md"])
 
+    def test_no_progress_is_written_without_the_name_of_the_agent(self):
+        self.run_script("start", "--task", "Work", "--plan", "A", agent="Secret Name")
+        self.picture("a.png")
+        before = self.progress.read_bytes()
+        for command, needed in NAMED.items():
+            for unnamed in ([], ["--agent", " "]):
+                with self.subTest(command, unnamed=unnamed):
+                    said = self.run_script(command, *needed, *unnamed, code=1, agent=None)
+                    self.assertIn("--agent", said)
+                    self.assertNotIn("Secret Name", said)
+                    self.assertEqual(self.progress.read_bytes(), before)
+
+    def test_a_new_name_is_a_handover(self):
+        self.picture("a.png")
+        for command in ("update", "wait", "decide", "extend", "screenshot", "finish"):
+            with self.subTest(command):
+                self.run_script("start", "--task", "Work", "--plan", "A", "--replace", agent="First")
+                self.run_script("extend", "mine", "--title", "Mine", agent="First")
+                said = self.run_script(command, *NAMED[command], agent="Second")
+                self.assertIn("Second goes on with the work of First.", said)
+                self.assertEqual(self.read()["agent"], "Second")
+        self.run_script("take-over", agent="Third")
+        self.run_script("decide", "Copy", agent="Fourth")
+        self.assertEqual(self.read()["decisions"][-1]["agent"], "Fourth")
+        self.assertNotIn("goes on", self.run_script("update", agent="Fourth"))
+        self.run_script("update", "--status", "x" * 40, code=1, agent="Fifth")
+        self.assertEqual(self.read()["agent"], "Fourth")
+
     def picture(self, path):
         file = self.folder / path
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -555,7 +598,7 @@ class TransparentAgent(unittest.TestCase):
         self.git("init", "-q")
         (self.folder / "deep").mkdir()
         done = subprocess.run(
-            [sys.executable, str(SCRIPT), "start", "--task", "Work"],
+            [sys.executable, str(SCRIPT), "start", "--task", "Work", "--agent", "Tester"],
             cwd=self.folder / "deep",
             env=self.environment,
             capture_output=True,

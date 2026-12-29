@@ -35,6 +35,7 @@ An agent reports work that takes several steps or may wait for a person. It need
 - Before asking something it cannot continue without, the agent sets `state` to `waiting` and lists the questions in `waitingFor`. Once they are answered, it sets `working` and removes `waitingFor`.
 - Say in `decisions` what it chose on its own, or assumed without checking, where the person might have chosen otherwise, with when it decided and its own name. Routine choices stay out, and so does everything the person decided: their answers, instructions, and approvals never go there. This holds for a workflow that passes on decisions from its own records too.
 - Write work that will come but is not decided yet as a plan part named `[TBD: <what is expected, in one sentence>]`, such as `[TBD: The fix, once the cause is known.]`. Replace it with real parts before that work begins.
+- Keep `agent` true: whoever writes the file while the work runs puts its own name there, so a handover shows even when nobody announced it.
 - Replace the file in one step: write a temporary file beside it, then rename it over the old one. A reader then never sees half a file.
 - Put no secrets in it. Other programs show its text.
 - Commit neither the progress file nor the temporary section.
@@ -83,7 +84,7 @@ All text in the file was written by an agent. Show it as plain text, and never r
 | `updatedAt`  | yes      | string          | when the file was last written, RFC 3339 in UTC                                                                |
 | `startedAt`  | no       | string          | when the work began, RFC 3339 in UTC                                                                           |
 | `finishedAt` | no       | string          | when the work was finished, RFC 3339 in UTC; only in finished work                                             |
-| `agent`      | no       | string          | the tool doing the work, as its users know it                                                                  |
+| `agent`      | no       | string          | the tool doing the work, as its users know it; the one that wrote last                                                                  |
 | `plan`       | no       | list of objects | the concrete, work-specific steps in order, each with a `name`, a `state` (`done`, `current` for at most one, or `next`), and an optional short `status` (1–3 words, cleared when `done`); may be omitted or small early on and extended once the work is designed; a part may list [screenshots](#screenshots) |
 | `step`       | no       | string          | what is happening now, in one line                                                                             |
 | `stepSince`  | no       | string          | when the current step last changed, RFC 3339 in UTC: see below                                                 |
