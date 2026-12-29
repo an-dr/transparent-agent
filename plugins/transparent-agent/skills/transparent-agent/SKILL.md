@@ -2,8 +2,8 @@
 name: transparent-agent
 description: Report your work in any folder through .transparent-agent/progress.json, so that people, applications, and other agents can follow it, and review on request whether another skill contradicts this standard. Use at the start of work that takes several steps or may wait for the user, in a repository or any other folder, when .transparent-agent/progress.json exists, or when AGENTS.md has an "AI work in progress" section.
 metadata:
-  version: "1.1.0"
-  spec-version: "1.0.0"
+  version: "2.0.0"
+  spec-version: "0.10.0"
 ---
 
 # transparent-agent
@@ -37,4 +37,4 @@ Run it inside the folder you work in, or name that folder with `--workspace <fol
 
 Put no secrets in any of these texts: other programs show them.
 
-Without Python, follow the [specification](https://github.com/an-dr/transparent-agent/blob/v1.0.0/SPECIFICATION.md) by hand.
+Without Python, follow the [specification](https://github.com/an-dr/transparent-agent/blob/v0.10.0/SPECIFICATION.md) by hand.

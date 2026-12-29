@@ -2,6 +2,41 @@
 
 The standard and the skill have versions of their own.
 
+## [skill-v2.0.0] - 2026-12-29
+
+### Changed
+
+- **Breaking:** `start`, `update`, `wait`, `decide`, `extend`, and `finish` stop without `--agent`, as `take-over` did before. A new name is recorded and reported as a handover.
+- **Breaking:** `finish` refuses while later steps of the plan are left. `finish --unfinished` ends work that is given up and leaves those steps visible as not done.
+- `start` needs no `clear` after finished work: it moves finished, stale, and replaced work to the history instead of deleting it.
+- The temporary `AGENTS.md` section requires the skill, asks for `status` after the context was summarized, and warns against committing it. `take-over` puts it back when it reopens work.
+- The skill keeps the user's decisions out of `decide`, includes unchecked assumptions, and names undecided steps `[TBD: …]`.
+
+### Added
+
+- `history` lists earlier work; `view`, `take-over`, and `clear` accept `--record`.
+- `screenshot` adds images to the current step.
+- `status`, `check`, and the viewer show for how long a step has been the same.
+- Numbered rules, a guide and an example for extensions, and a review, on request, of whether a skill contradicts the standard.
+- `check` reports missing screenshots, committed earlier work, and an extension with a current step after the work is finished.
+
+## [0.10.0] - 2026-12-29
+
+*Newer than 1.0.0. The number goes back below 1.0.0, so a later release may again change any part of the standard.*
+
+### Changed
+
+- Starting new work moves the earlier work to `.transparent-agent/history/` instead of deleting it.
+- `decisions` includes what the agent assumed without checking, and excludes what the person decided.
+- Work with parts of the plan left is not finished; work that is given up keeps them as `next`.
+- The temporary `AGENTS.md` section requires reporting, and says that a workflow may replace how the work is reported but not the rules.
+
+### Added
+
+- `stepSince`, when the current step last changed.
+- `screenshots` on a part of the plan.
+- `[TBD: …]` as the name of a part that is not decided yet.
+
 ## [skill-v1.1.0] - 2026-12-21
 
 ### Changed
@@ -47,6 +82,8 @@ The standard and the skill have versions of their own.
 - JSON Schemas of the progress file and of an extension.
 - `tools/watch.py`, which shows an agent's progress in a terminal.
 
+[skill-v2.0.0]: https://github.com/an-dr/transparent-agent/releases/tag/skill-v2.0.0
+[0.10.0]: https://github.com/an-dr/transparent-agent/releases/tag/v0.10.0
 [skill-v1.1.0]: https://github.com/an-dr/transparent-agent/releases/tag/skill-v1.1.0
 [1.0.0]: https://github.com/an-dr/transparent-agent/releases/tag/v1.0.0
 [skill-v1.0.0]: https://github.com/an-dr/transparent-agent/releases/tag/skill-v1.0.0
