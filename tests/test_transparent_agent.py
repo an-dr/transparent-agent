@@ -217,6 +217,47 @@ class TransparentAgent(unittest.TestCase):
         self.assertEqual((self.read()["task"], len(self.records())), ("Second", 1))
         self.assertIn("New", self.extension("mine").read_text("utf-8"))
 
+    def test_only_a_change_of_the_step_resets_its_age(self):
+        old, stamp = "2026-01-01T00:00:00Z", r"^20\d\d-"
+        self.run_script("start", "--task", "Work")
+        self.assertNotIn("stepSince", self.read())
+        self.run_script("update", "--plan", "A", "B", "C", "--status", "Design", "--step", "One")
+        self.assertRegex(self.read()["stepSince"], stamp)
+        same = ["update", "--done", "--plan", "A", "B", "C", "--status", "Design", "--step", "One"]
+        for change, resets in (
+            (same, False),
+            (["decide", "Copy"], False),
+            (["update", "--task", "Renamed"], False),
+            (["take-over", "--agent", "B"], False),
+            (["update", "--step", "Two"], True),
+            (["update", "--status", "Testing"], True),
+            (["update", "--next"], True),
+            (["update", "--done", "A", "--plan", "C"], True),
+        ):
+            self.progress.write_text(json.dumps({**self.read(), "stepSince": old}), encoding="utf-8")
+            self.run_script(*change)
+            with self.subTest(change):
+                self.assertEqual(self.read()["stepSince"] != old, resets)
+        self.progress.write_text(json.dumps({**self.read(), "stepSince": old}), encoding="utf-8")
+        for shown in ("status", "check"):
+            self.assertRegex(self.run_script(shown), r"same step for \d+ min")
+        self.assertRegex(self.run_script("view", "--once"), r"Same step for \d+ min")
+        self.run_script("wait", "Which?")
+        self.assertNotIn("same step", self.run_script("status"))
+        self.run_script("update")
+        self.assertNotEqual(self.read()["stepSince"], old)
+        self.assertNotIn("same step", self.run_script("status"))
+        self.run_script("finish")
+        self.assertNotIn("stepSince", self.read())
+
+    def test_a_step_from_before_its_age_was_kept_counts_from_the_last_write(self):
+        self.run_script("start", "--task", "Work", "--plan", "A")
+        work = {**self.read(), "updatedAt": "2026-01-01T00:00:00Z"}
+        del work["stepSince"]
+        self.progress.write_text(json.dumps(work), encoding="utf-8")
+        self.run_script("update")
+        self.assertEqual(self.read()["stepSince"], work["updatedAt"])
+
     def picture(self, path):
         file = self.folder / path
         file.parent.mkdir(parents=True, exist_ok=True)
