@@ -1,6 +1,6 @@
 # Transparent Agent: specification
 
-**Version:** 1.0.0
+**Version:** 0.10.0
 
 The version follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A progress file carries its `format`: 1 for every version before 2.0.0, and the first number of the version from then on. Before 1.0.0 a release may change any part; from 1.0.0 a reader of format 1 understands every file written by a 1.x version.
 
@@ -92,7 +92,7 @@ All text in the file was written by an agent. Show it as plain text, and never r
 | `decisions`  | no       | list            | choices and unchecked assumptions the agent made without the person, who may object to them, oldest first: see below                                  |
 | `extensions` | no       | list of strings | names of the [extensions](#extensions) to read, in the order to show them                                      |
 
-Each decision is an object with `text`, the choice in one line, `at`, when it was made in RFC 3339 in UTC, and `agent`, who made it, as in the `agent` field. Only `text` is required. A decision may also be a plain line, as files before version 1.0.0 have it.
+Each decision is an object with `text`, the choice in one line, `at`, when it was made in RFC 3339 in UTC, and `agent`, who made it, as in the `agent` field. Only `text` is required. A decision may also be a plain line, as files of version 0.9.0 have it.
 
 `stepSince` changes only when the current part of the plan, its `status`, or `step` changes, and when the work goes on after waiting. Writing the same step again leaves it as it is, unlike `updatedAt`, so a reader can tell a step that stands still from one that moves. It goes when the work is finished.
 

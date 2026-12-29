@@ -1,6 +1,6 @@
 # Rules for a skill or workflow that reports by the standard
 
-The [specification](https://github.com/an-dr/transparent-agent/blob/v1.1.0/SPECIFICATION.md) is the authority; these rules sum up what a skill can get wrong. A workflow may choose how it reports, such as with commands of its own. It may not change what the rules require.
+The [specification](https://github.com/an-dr/transparent-agent/blob/v0.10.0/SPECIFICATION.md) is the authority; these rules sum up what a skill can get wrong. A workflow may choose how it reports, such as with commands of its own. It may not change what the rules require.
 
 ## For every skill that reports
 
