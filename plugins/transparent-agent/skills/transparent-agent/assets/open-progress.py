@@ -21,6 +21,7 @@ from pathlib import Path
 FORMAT = 1
 STALE_AFTER = timedelta(minutes=30)
 NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+RECORD = re.compile(r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ(-\d+)?")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 BROKEN = (ValueError, KeyError, TypeError, AttributeError)
 
@@ -283,6 +284,18 @@ def render_extension(ext, inner, pal):
     return lines
 
 
+def count_records(folder):
+    """How many pieces of earlier work are kept beside this one."""
+    try:
+        return sum(
+            1
+            for path in (folder / "history").iterdir()
+            if RECORD.fullmatch(path.name) and (path / "progress.json").is_file()
+        )
+    except OSError:
+        return 0
+
+
 def render(folder, width, height, pal, now=None, full_plan=True):
     """Renders the full TUI frame as `(lines, anchors)` where `anchors` maps
     section keys ('1'..'5', 'current') to 0-based line indices."""
@@ -291,6 +304,8 @@ def render(folder, width, height, pal, now=None, full_plan=True):
     inner = width - 4
     progress_path = folder / "progress.json"
     anchors = {"1": 0}
+    records = count_records(folder)
+    earlier = f"Earlier work kept: {records} in .transparent-agent/history"
 
     try:
         raw = progress_path.read_bytes().decode("utf-8", errors="replace")
@@ -298,7 +313,7 @@ def render(folder, width, height, pal, now=None, full_plan=True):
         return (
             box(
                 "Transparent Agent",
-                [pal.dim("No work is running here (no progress.json found).")],
+                [pal.dim("No work is running here (no progress.json found).")] + ([pal.dim(earlier)] if records else []),
                 width,
                 pal,
             ),
@@ -364,6 +379,9 @@ def render(folder, width, height, pal, now=None, full_plan=True):
     header_lines.append("  ".join(meta_parts))
     if stale:
         header_lines.append(pal.yellow("No update for over 30 minutes — the agent may have stopped."))
+
+    if records:
+        header_lines += [pal.dim(line) for line in wrap_plain(earlier, inner)]
 
     out = box("Transparent Agent", header_lines, width, pal, accent=state_accent)
 
