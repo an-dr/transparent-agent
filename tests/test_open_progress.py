@@ -112,6 +112,11 @@ class OpenProgressTests(unittest.TestCase):
             if line:
                 self.assertEqual(viewer.visible_len(line), width, f"Line overflowed box width {width}: {line!r}")
 
+    def test_shows_the_age_of_a_step_from_fifteen_minutes_on(self):
+        for since, shown in (("2026-12-15T16:10:01Z", False), ("2026-12-15T16:10:00Z", True), ("broken", False)):
+            self.write("progress.json", {**cases.MINIMAL, "stepSince": since})
+            self.assertEqual("Same step for 15 min" in "\n".join(self.render()[0]), shown)
+
     def test_strips_control_characters_from_agent_text(self):
         work = {**cases.MINIMAL, "task": "\x1b[2Jhi"}
         self.write("progress.json", work)

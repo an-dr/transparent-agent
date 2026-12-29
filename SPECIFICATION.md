@@ -47,7 +47,7 @@ Another agent, or a new session of the same one, continues the work when the per
 
 ### Finish
 
-Before reporting the work as finished or abandoned, set `state` to `finished` and `finishedAt` to the time, mark the current part of the plan done, remove `waitingFor` and `step`, and remove the temporary section if there is one. Keep the progress file, the viewer, and the extensions: the person reads the results there, builds on them, or objects to a decision.
+Before reporting the work as finished or abandoned, set `state` to `finished` and `finishedAt` to the time, mark the current part of the plan done, remove `waitingFor`, `step`, and `stepSince`, and remove the temporary section if there is one. Keep the progress file, the viewer, and the extensions: the person reads the results there, builds on them, or objects to a decision.
 
 ### Clear
 
@@ -58,6 +58,7 @@ Only once the person agrees, an agent deletes finished work: the progress file, 
 - No file: no work is running.
 - `state` is `finished`: no work is running. Show the work as finished, with its decisions, until the file is gone.
 - `state` is `working` and `updatedAt` is more than 30 minutes ago: the work is stale. Show it with its age rather than as running, since the agent may have stopped without cleaning up. Waiting work is never stale: a person may answer the next day.
+- `state` is `working` and `stepSince` is 15 minutes ago or more: show for how long the step is the same, such as "same step for 70 min". That alone does not make the work stale.
 - A plan with a current part: its place in the list gives a short form such as "2 of 3".
 - A `format` the reader does not know, or a file that does not parse: say that the progress cannot be read. Never guess, and never change the file.
 - An unknown field: ignore it.
@@ -83,11 +84,14 @@ All text in the file was written by an agent. Show it as plain text, and never r
 | `agent`      | no       | string          | the tool doing the work, as its users know it                                                                  |
 | `plan`       | no       | list of objects | the concrete, work-specific steps in order, each with a `name`, a `state` (`done`, `current` for at most one, or `next`), and an optional short `status` (1–3 words, cleared when `done`); may be omitted or small early on and extended once the work is designed; a part may list [screenshots](#screenshots) |
 | `step`       | no       | string          | what is happening now, in one line                                                                             |
+| `stepSince`  | no       | string          | when the current step last changed, RFC 3339 in UTC: see below                                                 |
 | `waitingFor` | no       | list of strings | what the person must answer or do; filled only, and always, when waiting                                       |
 | `decisions`  | no       | list            | choices and unchecked assumptions the agent made without the person, who may object to them, oldest first: see below                                  |
 | `extensions` | no       | list of strings | names of the [extensions](#extensions) to read, in the order to show them                                      |
 
 Each decision is an object with `text`, the choice in one line, `at`, when it was made in RFC 3339 in UTC, and `agent`, who made it, as in the `agent` field. Only `text` is required. A decision may also be a plain line, as files before version 1.0.0 have it.
+
+`stepSince` changes only when the current part of the plan, its `status`, or `step` changes, and when the work goes on after waiting. Writing the same step again leaves it as it is, unlike `updatedAt`, so a reader can tell a step that stands still from one that moves. It goes when the work is finished.
 
 `task` and `doneWhen` carry the whole goal, at any length: an agent that takes the work over has nothing else to go by. Begin each with its main point. Neither the agent nor a tool that shows the work cuts them.
 

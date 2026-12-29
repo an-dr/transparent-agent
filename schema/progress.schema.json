@@ -142,6 +142,10 @@
       "description": "What is happening now, in one line.",
       "$ref": "#/$defs/line"
     },
+    "stepSince": {
+      "description": "When the current step last changed: its part of the plan, its status, or `step`. Writing the same again does not change it.",
+      "$ref": "#/$defs/time"
+    },
     "waitingFor": {
       "description": "What the person must answer or do. Filled only, and always, when waiting.",
       "type": "array",
