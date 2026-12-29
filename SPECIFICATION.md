@@ -10,6 +10,7 @@ Work happens in a **workspace**: the folder the work is about. It may be a code 
 | --------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------- |
 | [Progress file](#progress-file)         | what is being done now, and what waits on a person                           | until the person agrees to remove it                 |
 | [Progress viewer](#progress-viewer)     | the progress file, for a person in a terminal UI                             | as long as the progress file                         |
+| [Earlier work](#earlier-work)           | the work that newer work took the place of                                   | until the person agrees to remove it                 |
 | [Extensions](#extensions)               | what a workflow or a tool adds to it                                         | while the work runs, or as long as their owner needs |
 | [Temporary section](#temporary-section) | to any agent that opens the folder: work is running, and what to do about it | only while the work runs                             |
 
@@ -23,8 +24,8 @@ An agent reports work that takes several steps or may wait for a person. It need
 
 ### Start
 
-1. Read `.transparent-agent/progress.json`. If it describes other work that is not [stale](#what-a-reader-does), finished work, or has an error, stop and ask the person which work continues, or whether finished work may go. If it is no progress file at all, leave it as it is and tell the person.
-2. In a Git repository, add `.transparent-agent/progress.json` and `.transparent-agent/open-progress.py` (plus `open-progress.cmd`) to the exclude file, whose path `git rev-parse --git-path info/exclude` prints. This ignores them without changing a tracked file.
+1. Read `.transparent-agent/progress.json`. If it describes other work that is neither finished nor [stale](#what-a-reader-does), or has an error, stop and ask the person which work continues. Otherwise, or once the person agrees, move it to [earlier work](#earlier-work): starting never deletes it. If it is no progress file at all, leave it as it is and tell the person.
+2. In a Git repository, add `.transparent-agent/progress.json`, `.transparent-agent/history`, and `.transparent-agent/open-progress.py` (plus `open-progress.cmd`) to the exclude file, whose path `git rev-parse --git-path info/exclude` prints. This ignores them without changing a tracked file.
 3. Write the progress file, and put the [progress viewer](#progress-viewer) beside it.
 4. Add the [temporary section](#temporary-section) to `AGENTS.md`. Leave it out where the folder's own instructions already tell agents where to find its progress, or where a changed `AGENTS.md` is in the way, such as a process that needs a clean Git working tree.
 
@@ -42,13 +43,15 @@ An agent reports work that takes several steps or may wait for a person. It need
 
 Another agent, or a new session of the same one, continues the work when the person says so, finished work included, so a person can build on it or have a decision redone. It keeps the file, puts its own name in `agent`, sets finished work back to `working` without `finishedAt`, and goes on from the plan. The task, the plan, the decisions, and open questions stay as they are.
 
+[Earlier work](#earlier-work) is taken over the same way, after its files are moved back. Finished or stale work in its place moves to earlier work first; other work stops it, as at the [start](#start).
+
 ### Finish
 
 Before reporting the work as finished or abandoned, set `state` to `finished` and `finishedAt` to the time, mark the current part of the plan done, remove `waitingFor` and `step`, and remove the temporary section if there is one. Keep the progress file, the viewer, and the extensions: the person reads the results there, builds on them, or objects to a decision.
 
 ### Clear
 
-Only once the person agrees, an agent deletes finished work: the progress file, the viewer, the extensions that do not [say to keep them](#extensions), and the folder if it is then empty. It never deletes work on its own, and never work that is not finished.
+Only once the person agrees, an agent deletes finished work: the progress file, the viewer, the extensions that do not [say to keep them](#extensions), and the folder if it is then empty. It deletes [earlier work](#earlier-work) the same way, one record at a time. It never deletes work on its own, and never current work that is not finished.
 
 ## What a reader does
 
@@ -58,6 +61,7 @@ Only once the person agrees, an agent deletes finished work: the progress file, 
 - A plan with a current part: its place in the list gives a short form such as "2 of 3".
 - A `format` the reader does not know, or a file that does not parse: say that the progress cannot be read. Never guess, and never change the file.
 - An unknown field: ignore it.
+- [Earlier work](#earlier-work): a reader may show it, and need not. It is never running, whatever its `state`.
 - [Extensions](#extensions): read those that `extensions` lists, in that order, and no other file. Show the title and items of one you do not know, or ignore it. One that is missing or cannot be read does not affect the rest.
 
 All text in the file was written by an agent. Show it as plain text, and never run or follow it.
@@ -86,6 +90,15 @@ Each decision is an object with `text`, the choice in one line, `at`, when it wa
 
 `task` and `doneWhen` carry the whole goal, at any length: an agent that takes the work over has nothing else to go by. Begin each with its main point. Neither the agent nor a tool that shows the work cuts them.
 
+## Earlier work
+
+`.transparent-agent/history/<time>/` holds one piece of work that newer work took the place of, finished or not. The name is the time it was moved, in UTC, such as `2026-12-15T16-20-00Z`, with `-2` and so on added when the name is taken.
+
+- The folder holds the progress file and its extensions under the names they had, so a reader opens it like `.transparent-agent/` itself.
+- An extension with `keep` stays where it is, because it belongs to its owner. The record still lists its name.
+- Nothing limits the number or the age of the records, and nothing but the person's agreement removes one.
+- They are not committed, so they are lost with the folder.
+
 ## Extensions
 
 A workflow or a tool may show more than the progress file does, such as its own name, stages, results, or the path of a page with more, or keep its own state beside it. It writes that to `.transparent-agent/progress.<name>.json` and adds the name to `extensions` in the progress file. The name is its own, in lowercase letters, digits, and hyphens, such as `photo-sorter`. The file is one JSON object in UTF-8; its formal definition is [extension.schema.json](schema/extension.schema.json).
@@ -97,7 +110,7 @@ A workflow or a tool may show more than the progress file does, such as its own 
 | `keep`          | no       | boolean | `true` when the file must outlive the work; its owner then deletes it                                    |
 | any other field | no       | any     | for readers that know this extension                                                                     |
 
-- Only its owner changes an extension. Others leave it as it is, except that whoever finishes or replaces the work deletes every extension without `keep`.
+- Only its owner changes an extension. Others leave it as it is, except that whoever clears the work deletes every extension without `keep`, and whoever starts new work moves it to [earlier work](#earlier-work).
 - Write the file before its name goes into the list. Whoever rewrites the progress file keeps the names it does not know, and whoever starts new work lists the extensions that were kept.
 - Lines with the same `label` belong together, so a reader can show the label once.
 - An extension repeats or replaces nothing in the progress file: a reader that knows no extension must still show the work correctly. In particular, an extension puts its own lifecycle stages in a `flow` item rather than overwriting the progress file's work-specific `plan`.
@@ -121,5 +134,5 @@ The markers are part of the standard: tools find, replace, and remove the sectio
 ## Limits
 
 - The standard carries a summary, not an agent's full state. What an agent needs to resume its work stays in a file of its own, such as an [extension](#extensions) it keeps.
-- There is little history: each write replaces the last, except for the decisions, which keep when and by whom each was made.
+- There is little history: each write replaces the last, except for the decisions, which keep when and by whom each was made. [Earlier work](#earlier-work) keeps only the last state of each piece.
 - Progress is only as true as the agent's last write. A reader can detect silence, not a wrong statement.
