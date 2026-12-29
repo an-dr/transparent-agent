@@ -12,15 +12,15 @@ It works in any folder — a code repository or a plain directory — and with a
 
 While it works, the agent keeps `.transparent-agent/progress.json` up to date:
 
-| It says                        | For example                                                                        |
-| ------------------------------ | ---------------------------------------------------------------------------------- |
-| what the work is               | Add colorful ANSI output to the logger                                             |
-| when it is done                | Log levels render in color on TTYs, honor `NO_COLOR`, and pass the formatter suite |
-| the plan, and how far it is    | Design color API ✓, **Implement ANSI formatter** `[Implementation]`, Add tests     |
-| what happens now               | Wiring level-to-color mapping in `formatter.py`                                    |
-| **what it waits for from you** | Should `WARNING` use yellow or orange on 256-color terminals?                      |
-| what it decided on its own     | Disabled color automatically when stdout is piped, so log files stay plain text    |
-| when, and which agent, decided | 2026-12-15 16:30, Claude Code                                                      |
+| It says                                | For example                                                                        |
+| -------------------------------------- | ---------------------------------------------------------------------------------- |
+| what the work is                       | Add colorful ANSI output to the logger                                             |
+| when it is done                        | Log levels render in color on TTYs, honor `NO_COLOR`, and pass the formatter suite |
+| the plan, and how far it is            | Design color API ✓, **Implement ANSI formatter** `[Implementation]`, Add tests     |
+| what happens now                       | Wiring level-to-color mapping in `formatter.py`                                    |
+| **what it waits for from you**         | Should `WARNING` use yellow or orange on 256-color terminals?                      |
+| what it decided or assumed without you | Disabled color automatically when stdout is piped, so log files stay plain text    |
+| when, and which agent, decided         | 2026-12-15 16:30, Claude Code                                                      |
 
 Besides the number of the format, only the task, whether the agent works or waits, and the time of the last update are required. It is a summary for others, not the agent's memory or a log.
 
@@ -58,13 +58,13 @@ The viewer redraws automatically as the agent updates `progress.json`, with keyb
 
 ## Use it
 
-| To                                | Take                                                                                                                                                    |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| teach an agent the standard       | [plugins/transparent-agent/](plugins/transparent-agent/plugin.json), an [Agent Plugins](https://agent-plugins.org/) package with a skill and its script |
+| To                                | Take                                                                                                                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| teach an agent the standard       | [plugins/transparent-agent/](plugins/transparent-agent/plugin.json), an [Agent Plugins](https://agent-plugins.org/) package with a skill and its script                              |
 | show progress in your application | [what a reader does](SPECIFICATION.md#what-a-reader-does), with [open-progress.py](plugins/transparent-agent/skills/transparent-agent/assets/open-progress.py) as a reference reader |
-| check the files you read or write | the JSON Schemas of [the progress file](schema/progress.schema.json) and of [an extension](schema/extension.schema.json)                                |
-| look up a rule or a field         | the [specification](SPECIFICATION.md)                                                                                                                   |
-| change the standard               | [CONTRIBUTING.md](CONTRIBUTING.md)                                                                                                                      |
+| check the files you read or write | the JSON Schemas of [the progress file](schema/progress.schema.json) and of [an extension](schema/extension.schema.json)                                                             |
+| look up a rule or a field         | the [specification](SPECIFICATION.md)                                                                                                                                                |
+| change the standard               | [CONTRIBUTING.md](CONTRIBUTING.md)                                                                                                                                                   |
 
 ## Show that you support it
 
