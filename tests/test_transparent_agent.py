@@ -3,6 +3,7 @@
 Run with `python -m unittest discover -s tests`.
 """
 
+import importlib.util
 import json
 import os
 import re
@@ -338,6 +339,41 @@ class TransparentAgent(unittest.TestCase):
         self.assertNotIn("goes on", self.run_script("update", agent="Fourth"))
         self.run_script("update", "--status", "x" * 40, code=1, agent="Fifth")
         self.assertEqual(self.read()["agent"], "Fourth")
+
+    def test_a_finished_work_has_no_current_stage_in_an_extension(self):
+        self.run_script("start", "--task", "Work")
+        flow = [{"kind": "flow", "steps": [{"name": "Build", "state": "current"}]}, "a line"]
+        self.run_script("extend", "mine", "--title", "Mine", "--items-json", json.dumps(flow))
+        self.assertIn("No problems", self.run_script("check"))
+        self.run_script("finish")
+        self.assertIn("progress.mine.json shows a current step", self.run_script("check", code=1))
+
+    def test_the_example_extension_keeps_the_rules_at_every_moment(self):
+        spec = importlib.util.spec_from_file_location("example", SCRIPT.parent.parent / "assets/example-extension.py")
+        example = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(example)
+        work = example.PhotoSorter(self.folder, "Tester")
+        moments = (
+            (work.start, "Read the 40 wallpapers (1 of 3)"),
+            (work.sort, "Copy them into colour folders (2 of 3)"),
+            (work.ask, "waiting for you: Where do wallpapers without a main colour go?"),
+            (lambda: work.go_on("Into a folder named mixed"), "Copy them into colour folders (2 of 3)"),
+            (work.review, "Check for doubles (3 of 3)"),
+            (work.finish, "finished at"),
+        )
+        for moment, status in moments:
+            moment()
+            self.assertIn("No problems", self.run_script("check"))
+            self.assertIn(status, self.run_script("status"))
+        self.assertIn("You decided", self.run_script("view", "--once"))
+        self.assertEqual([made["text"] for made in self.read()["decisions"]], ["Copied instead of moved, so the originals stay"])
+        # Without the extension the progress is still whole.
+        self.extension("photo-sorter").unlink()
+        self.progress.write_text(json.dumps({**self.read(), "extensions": []}), encoding="utf-8")
+        self.assertIn("No problems", self.run_script("check"))
+        shown = self.run_script("view", "--once")
+        for text in ("Sort 40 wallpapers", "FINISHED", "Copy them into colour folders", "Copied instead of moved"):
+            self.assertIn(text, shown)
 
     def picture(self, path):
         file = self.folder / path

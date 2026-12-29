@@ -135,7 +135,7 @@ A workflow or a tool may show more than the progress file does, such as its own 
 - Write the file before its name goes into the list. Whoever rewrites the progress file keeps the names it does not know, and whoever starts new work lists the extensions that were kept.
 - Lines with the same `label` belong together, so a reader can show the label once.
 - An extension repeats or replaces nothing in the progress file: a reader that knows no extension must still show the work correctly. In particular, an extension puts its own lifecycle stages in a `flow` item rather than overwriting the progress file's work-specific `plan`.
-- An extension does not say that work is running; only the progress file does.
+- An extension does not say that work is running; only the progress file does. When the work is finished, no `flow` in it has a `current` step: its owner writes the last state before that.
 - It is not committed, unless its owner needs it to travel with a work branch, such as a state that another machine resumes.
 
 ## Progress viewer

@@ -1048,9 +1048,13 @@ def workspace_problems(workspace):
     found = extension_names(workspace)
     for name in found:
         try:
-            read_extension(workspace, name)
+            extension = read_extension(workspace, name)
         except Refused as problem:
             yield str(problem)
+            continue
+        stages = [step for item in extension.get("items", []) if isinstance(item, dict) for step in item.get("steps", [])]
+        if (progress or {}).get("state") == "finished" and any(step["state"] == "current" for step in stages):
+            yield f"{extension_file(name)} shows a current step, but the work is finished; its owner writes the last state before `finish`"
     if progress is not None:
         listed = progress.get("extensions", [])
         for name in listed:

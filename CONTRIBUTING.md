@@ -1,6 +1,12 @@
 # Contributing
 
-The [specification](SPECIFICATION.md) is the authority. The schemas, the text of the `AGENTS.md` section, the script, and the skill say the same thing in their own form, so change them together with it.
+The [specification](SPECIFICATION.md) is the authority. The schemas, the text of the `AGENTS.md` section, the script, and the skill with its [rules](plugins/transparent-agent/skills/transparent-agent/references/rules.md) say the same thing in their own form, so change them together with it.
+
+## Transparent Agent works alone
+
+Every feature is complete with only this skill and Python installed. A workflow may add to it through an [extension](SPECIFICATION.md#extensions), but nothing here needs one, names one as a requirement, or is left out because some workflow has it. The tests use no workflow besides the example in the skill.
+
+The rules that a skill or an extension must keep are numbered in [rules.md](plugins/transparent-agent/skills/transparent-agent/references/rules.md). The guide for extensions and the review of a skill refer to them there. Numbers are never reused.
 
 ## Check
 
@@ -14,9 +20,9 @@ It needs Python 3.9 or later, Git, and nothing else.
 
 The standard and the skill each have their own version, by [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-| Version of   | Written in                                                                                                        | Tag                |
-| ------------ | ----------------------------------------------------------------------------------------------------------------- | ------------------ |
-| the standard | `SPECIFICATION.md`, `metadata.spec-version` in `SKILL.md`, and `SPEC_VERSION` in `transparent_agent.py`           | `v<version>`       |
+| Version of   | Written in                                                                                                               | Tag                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------ | ------------------ |
+| the standard | `SPECIFICATION.md`, `metadata.spec-version` in `SKILL.md`, and `SPEC_VERSION` in `transparent_agent.py`                  | `v<version>`       |
 | the skill    | `plugins/transparent-agent/plugin.json`, `metadata.version` in `SKILL.md`, and `SKILL_VERSION` in `transparent_agent.py` | `skill-v<version>` |
 
 Which number of the standard's version a change raises:
