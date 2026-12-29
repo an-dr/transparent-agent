@@ -40,6 +40,13 @@ PROGRESS_VALID = {
         ],
     },
     "long task": {**MINIMAL, "task": "Sort every wallpaper by its colour. " * 50},
+    "screenshots": {
+        **MINIMAL,
+        "plan": [
+            {"name": "Sort", "state": "done", "screenshots": [".transparent-agent/screenshots/blue.png", "docs/a..b.png"]},
+            {"name": "Check", "state": "current", "screenshots": []},
+        ],
+    },
     "unknown field": {**MINIMAL, "somethingLater": [1]},
 }
 PROGRESS_INVALID = {
@@ -56,6 +63,11 @@ PROGRESS_INVALID = {
         **MINIMAL,
         "plan": [{"name": "Read", "state": "current"}, {"name": "Sort", "state": "current"}],
     },
+    **{
+        f"screenshot at {path!r}": {**MINIMAL, "plan": [{"name": "Sort", "state": "done", "screenshots": [path]}]}
+        for path in ("../a.png", "docs/../../a.png", "/a.png", "C:/a.png", "docs\\a.png", "..", " ")
+    },
+    "screenshots as text": {**MINIMAL, "plan": [{"name": "Sort", "state": "done", "screenshots": "a.png"}]},
     "no conditions": {**MINIMAL, "doneWhen": []},
     "two-line condition": {**MINIMAL, "doneWhen": ["Sorted\nand copied"]},
     "decision without text": {**MINIMAL, "decisions": [{"at": "2026-12-15T16:30:00Z"}]},

@@ -21,12 +21,13 @@ Run it inside the folder you work in, or name that folder with `--workspace <fol
 3. **When you choose or assume something without the user, and they might have chosen otherwise**: `decide "<the choice, and why>"`; it records when, and your name. Leave routine choices out. Never record what the user decided, answered, or approved: the user reads this list to find what was decided without them.
    - Belongs: *"Disabled color when stdout is piped, so log files stay plain"*, *"Assumed the logs are UTF-8; not checked"*.
    - Stays out: *"User decided: tests come last"*.
-4. **Before asking the user** something you cannot continue without: `wait "<question>"`. After the answer: `update`.
-5. **When your workflow has more to show**, such as its own stages (`kind: "flow"`), progress (`kind: "progress"`), or results: `extend <workflow-name> --title "<heading>" --items "<line>" …` replaces what it showed before. `--labelled "<label>" "<line>"`, repeated, puts lines under labels, and `--items-json '<json>'` writes typed items (`flow`, `progress`, labelled, or plain lines).
-6. **Before you commit, and when unsure**: `check` names what breaks the standard. Fix each problem.
-7. **Finish**, before you report the work as finished or abandoned: `finish`. It keeps the progress for the user to read, build on, or object to; tell them that double-clicking `.transparent-agent/open-progress.cmd` on Windows, or running `python .transparent-agent/open-progress.py`, opens the live terminal UI for it. `take-over` reopens finished work.
-8. **Clear** only when the user agrees that the finished work may go: `clear`. Never delete the files yourself. `clear --record <name>` deletes one record of earlier work, by the same rule.
-9. **Earlier work**: `history` lists the records, `view --record <name>` shows one to the user, and `take-over --record <name> --agent "<your tool's name>"` goes on with it.
+4. **When a picture says more**, because the user asked for one or the result is something to look at, consider a screenshot. It is never required: you decide whether it helps and how to take it. Save it in `.transparent-agent/screenshots/`, then run `screenshot "<path>" …`, which adds it to the current step, before `update --next`. Let no secrets or personal data be visible.
+5. **Before asking the user** something you cannot continue without: `wait "<question>"`. After the answer: `update`.
+6. **When your workflow has more to show**, such as its own stages (`kind: "flow"`), progress (`kind: "progress"`), or results: `extend <workflow-name> --title "<heading>" --items "<line>" …` replaces what it showed before. `--labelled "<label>" "<line>"`, repeated, puts lines under labels, and `--items-json '<json>'` writes typed items (`flow`, `progress`, labelled, or plain lines).
+7. **Before you commit, and when unsure**: `check` names what breaks the standard. Fix each problem.
+8. **Finish**, before you report the work as finished or abandoned: `finish`. It keeps the progress for the user to read, build on, or object to; tell them that double-clicking `.transparent-agent/open-progress.cmd` on Windows, or running `python .transparent-agent/open-progress.py`, opens the live terminal UI for it. `take-over` reopens finished work.
+9. **Clear** only when the user agrees that the finished work may go: `clear`. Never delete the files yourself. `clear --record <name>` deletes one record of earlier work, by the same rule.
+10. **Earlier work**: `history` lists the records, `view --record <name>` shows one to the user, and `take-over --record <name> --agent "<your tool's name>"` goes on with it.
 
 Put no secrets in any of these texts: other programs show them.
 

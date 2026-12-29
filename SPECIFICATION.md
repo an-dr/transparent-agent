@@ -25,7 +25,7 @@ An agent reports work that takes several steps or may wait for a person. It need
 ### Start
 
 1. Read `.transparent-agent/progress.json`. If it describes other work that is neither finished nor [stale](#what-a-reader-does), or has an error, stop and ask the person which work continues. Otherwise, or once the person agrees, move it to [earlier work](#earlier-work): starting never deletes it. If it is no progress file at all, leave it as it is and tell the person.
-2. In a Git repository, add `.transparent-agent/progress.json`, `.transparent-agent/history`, and `.transparent-agent/open-progress.py` (plus `open-progress.cmd`) to the exclude file, whose path `git rev-parse --git-path info/exclude` prints. This ignores them without changing a tracked file.
+2. In a Git repository, add `.transparent-agent/progress.json`, `.transparent-agent/history`, `.transparent-agent/screenshots`, and `.transparent-agent/open-progress.py` (plus `open-progress.cmd`) to the exclude file, whose path `git rev-parse --git-path info/exclude` prints. This ignores them without changing a tracked file.
 3. Write the progress file, and put the [progress viewer](#progress-viewer) beside it.
 4. Add the [temporary section](#temporary-section) to `AGENTS.md`. Leave it out where the folder's own instructions already tell agents where to find its progress, or where a changed `AGENTS.md` is in the way, such as a process that needs a clean Git working tree.
 
@@ -51,7 +51,7 @@ Before reporting the work as finished or abandoned, set `state` to `finished` an
 
 ### Clear
 
-Only once the person agrees, an agent deletes finished work: the progress file, the viewer, the extensions that do not [say to keep them](#extensions), and the folder if it is then empty. It deletes [earlier work](#earlier-work) the same way, one record at a time. It never deletes work on its own, and never current work that is not finished.
+Only once the person agrees, an agent deletes finished work: the progress file, the viewer, the [screenshots](#screenshots), the extensions that do not [say to keep them](#extensions), and the folder if it is then empty. It deletes [earlier work](#earlier-work) the same way, one record at a time. It never deletes work on its own, and never current work that is not finished.
 
 ## What a reader does
 
@@ -61,6 +61,7 @@ Only once the person agrees, an agent deletes finished work: the progress file, 
 - A plan with a current part: its place in the list gives a short form such as "2 of 3".
 - A `format` the reader does not know, or a file that does not parse: say that the progress cannot be read. Never guess, and never change the file.
 - An unknown field: ignore it.
+- [Screenshots](#screenshots): show the images or their paths. Show only images inside the workspace, and carry on when one is missing.
 - [Earlier work](#earlier-work): a reader may show it, and need not. It is never running, whatever its `state`.
 - [Extensions](#extensions): read those that `extensions` lists, in that order, and no other file. Show the title and items of one you do not know, or ignore it. One that is missing or cannot be read does not affect the rest.
 
@@ -80,7 +81,7 @@ All text in the file was written by an agent. Show it as plain text, and never r
 | `startedAt`  | no       | string          | when the work began, RFC 3339 in UTC                                                                           |
 | `finishedAt` | no       | string          | when the work was finished, RFC 3339 in UTC; only in finished work                                             |
 | `agent`      | no       | string          | the tool doing the work, as its users know it                                                                  |
-| `plan`       | no       | list of objects | the concrete, work-specific steps in order, each with a `name`, a `state` (`done`, `current` for at most one, or `next`), and an optional short `status` (1–3 words, cleared when `done`); may be omitted or small early on and extended once the work is designed |
+| `plan`       | no       | list of objects | the concrete, work-specific steps in order, each with a `name`, a `state` (`done`, `current` for at most one, or `next`), and an optional short `status` (1–3 words, cleared when `done`); may be omitted or small early on and extended once the work is designed; a part may list [screenshots](#screenshots) |
 | `step`       | no       | string          | what is happening now, in one line                                                                             |
 | `waitingFor` | no       | list of strings | what the person must answer or do; filled only, and always, when waiting                                       |
 | `decisions`  | no       | list            | choices and unchecked assumptions the agent made without the person, who may object to them, oldest first: see below                                  |
@@ -90,11 +91,24 @@ Each decision is an object with `text`, the choice in one line, `at`, when it wa
 
 `task` and `doneWhen` carry the whole goal, at any length: an agent that takes the work over has nothing else to go by. Begin each with its main point. Neither the agent nor a tool that shows the work cuts them.
 
+### Screenshots
+
+A part of the plan may carry `screenshots`: a list of images that confirm its result, each a path relative to the workspace, with `/` between folders.
+
+```json
+{ "name": "Implement ANSI formatter", "state": "done", "screenshots": [".transparent-agent/screenshots/colored-levels.png"] }
+```
+
+- They are never required. The agent decides whether one helps and how to take it, for example when the person asks for one or when the result is something to look at.
+- Images taken for this go into `.transparent-agent/screenshots/`, which is ignored like the progress file. A path may name another image, but never one outside the workspace.
+- Other programs show them, so no secrets and no personal data may be visible.
+- The images in that folder belong to the work: they move to [earlier work](#earlier-work) with it, where their paths are changed to the new place, and are deleted when it is cleared. Images elsewhere are never moved or deleted.
+
 ## Earlier work
 
 `.transparent-agent/history/<time>/` holds one piece of work that newer work took the place of, finished or not. The name is the time it was moved, in UTC, such as `2026-12-15T16-20-00Z`, with `-2` and so on added when the name is taken.
 
-- The folder holds the progress file and its extensions under the names they had, so a reader opens it like `.transparent-agent/` itself.
+- The folder holds the progress file, its extensions, and its [screenshots](#screenshots) under the names they had, so a reader opens it like `.transparent-agent/` itself.
 - An extension with `keep` stays where it is, because it belongs to its owner. The record still lists its name.
 - Nothing limits the number or the age of the records, and nothing but the person's agreement removes one.
 - They are not committed, so they are lost with the folder.

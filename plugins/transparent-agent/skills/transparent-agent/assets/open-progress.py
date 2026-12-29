@@ -208,6 +208,10 @@ def render_plan(progress, inner, pal, max_steps=14):
                 tail = f" {pal.dim(f'[{status}]')}" if j == 0 and status else ""
                 lines.append(lead + segment + tail)
 
+        for shot in part.get("screenshots") or []:
+            lead = " " * len(prefix_plain)
+            lines += [pal.dim(seg) for seg in wrap_plain(f"Screenshot: {plain(shot)}", inner, lead)]
+
     remaining = len(plan) - end
     if remaining > 0:
         lines.append(pal.dim(f"  · {remaining} more step{'s' if remaining != 1 else ''}"))

@@ -217,6 +217,68 @@ class TransparentAgent(unittest.TestCase):
         self.assertEqual((self.read()["task"], len(self.records())), ("Second", 1))
         self.assertIn("New", self.extension("mine").read_text("utf-8"))
 
+    def picture(self, path):
+        file = self.folder / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(path.encode())
+        return file
+
+    def shots(self):
+        return {part["name"]: part.get("screenshots") for part in self.read()["plan"]}
+
+    def test_screenshots_stay_with_their_step(self):
+        taken, other = ".transparent-agent/screenshots/a.png", "docs/b.png"
+        self.git("init", "-q")
+        self.run_script("start", "--task", "Work", "--plan", "A", "B")
+        self.picture(taken)
+        self.run_script("screenshot", taken)
+        self.git("check-ignore", "-q", taken)
+        self.run_script("screenshot", str(self.picture(other)), taken)
+        self.assertEqual(self.shots(), {"A": [taken, other], "B": None})
+        self.run_script("update", "--next")
+        self.run_script("update", "--plan", "C")
+        self.run_script("update", "--done", "A", "--plan", "D")
+        self.assertEqual(self.shots(), {"A": [taken, other], "D": None})
+        self.assertIn(f"Screenshot: {taken}", self.run_script("view", "--once"))
+        self.assertIn("No problems", self.run_script("check"))
+        (self.folder / other).unlink()
+        self.assertIn(f"{other} of `A` is missing", self.run_script("check", code=1))
+
+    def test_a_screenshot_must_be_a_file_in_the_workspace_and_belong_to_a_step(self):
+        self.run_script("start", "--task", "Work")
+        self.picture("a.png")
+        self.assertIn("current part", self.run_script("screenshot", "a.png", code=1))
+        self.run_script("update", "--plan", "A")
+        before = self.read()
+        with tempfile.TemporaryDirectory() as outside:
+            file = Path(outside) / "b.png"
+            file.write_bytes(b"")
+            self.assertIn("outside", self.run_script("screenshot", "a.png", str(file), code=1))
+        self.assertIn("no file", self.run_script("screenshot", "none.png", code=1))
+        self.assertEqual(self.read(), before)
+
+    def test_screenshots_move_to_the_history_and_back_and_end_with_the_work(self):
+        taken, other = ".transparent-agent/screenshots/a.png", "docs/b.png"
+        self.run_script("start", "--task", "First", "--plan", "A")
+        self.run_script("screenshot", str(self.picture(taken)), str(self.picture(other)))
+        self.run_script("finish")
+        self.run_script("start", "--task", "Second", "--plan", "A")
+        self.assertFalse((self.folder / taken).exists())
+        record = self.records()[0]
+        kept = json.loads((record / "progress.json").read_text("utf-8"))["plan"][0]["screenshots"]
+        self.assertEqual(kept, [f".transparent-agent/history/{record.name}/screenshots/a.png", other])
+        self.assertEqual((self.folder / kept[0]).read_bytes(), taken.encode())
+        self.run_script("screenshot", str(self.picture(taken)))
+        self.run_script("finish")
+        self.run_script("take-over", "--agent", "B", "--record", record.name)
+        self.assertEqual(self.shots(), {"A": [taken, other]})
+        self.assertIn("No problems", self.run_script("check"))
+        self.run_script("clear", "--record", self.records()[0].name)
+        self.run_script("finish")
+        self.run_script("clear")
+        self.assertFalse(self.progress.parent.exists())
+        self.assertTrue((self.folder / other).exists())
+
     def test_view_renders_the_progress_in_the_terminal_ui(self):
         self.run_script("start", "--task", "Work", "--plan", "First", "--status", "Testing")
         for command in (
