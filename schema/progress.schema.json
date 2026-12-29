@@ -134,7 +134,7 @@
       }
     },
     "decisions": {
-      "description": "Choices the agent made that the person may object to, oldest first: each one line, or an object with the line and when and by whom it was decided.",
+      "description": "Choices and unchecked assumptions the agent made without the person, who may object to them, oldest first; never what the person decided: each one line, or an object with the line and when and by whom it was decided.",
       "type": "array",
       "items": {
         "anyOf": [

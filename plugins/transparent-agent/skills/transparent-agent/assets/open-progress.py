@@ -431,7 +431,7 @@ def render(folder, width, height, pal, now=None, full_plan=True):
         out.append("")
         anchors["4"] = len(out)
         out += box(
-            "Decided on its own",
+            "Agent decisions",
             dec_lines,
             width,
             pal,
