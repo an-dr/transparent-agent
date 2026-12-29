@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -24,6 +25,9 @@ OPENER = ".transparent-agent/open-progress.py"
 # What the skill puts beside the progress file for a person: the terminal UI
 # script, with a .cmd launcher that opens it by a double-click on Windows.
 VIEWER = (OPENER, ".transparent-agent/open-progress.cmd")
+# Each record is a folder there, named by the time its work was moved.
+HISTORY = ".transparent-agent/history"
+RECORD = re.compile(r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ(-\d+)?")
 STATES = ("working", "waiting", "finished")
 SECTION_ID = "ai-progress"
 BEGIN = f"<!-- ai-section:begin id={SECTION_ID} mode=temporary -->"
@@ -314,30 +318,36 @@ def read_extension(workspace, name):
     return extension
 
 
-def remove_extensions(workspace):
-    """Deletes those of the work that ends. A broken one may hold what its owner
-    wanted to keep, so it stays, and `check` names it."""
+def ending_extensions(workspace):
+    """Those that end with the work. A broken one may hold what its owner wanted
+    to keep, so it is not among them, and `check` names it."""
+    ending = []
     for name in extension_names(workspace):
         try:
-            keep = read_extension(workspace, name).get("keep", False)
+            if not read_extension(workspace, name).get("keep", False):
+                ending.append(name)
         except Refused:
             continue
-        if not keep:
-            inside(workspace, extension_file(name)).unlink()
+    return ending
 
 
-def read_progress(workspace):
-    """The progress, or None when no work is running; refuses a broken file."""
-    text = read_text(inside(workspace, PROGRESS))
+def remove_extensions(workspace):
+    for name in ending_extensions(workspace):
+        inside(workspace, extension_file(name)).unlink()
+
+
+def read_progress(workspace, file=PROGRESS):
+    """The progress, or None when there is no such file; refuses a broken one."""
+    text = read_text(inside(workspace, file))
     if text is None:
         return None
     try:
         progress = json.loads(text)
     except ValueError as error:
-        raise Refused(f"{PROGRESS} cannot be read: {error}") from error
+        raise Refused(f"{file} cannot be read: {error}") from error
     problems = progress_problems(progress)
     if problems:
-        raise Refused(f"{PROGRESS} " + "; ".join(problems))
+        raise Refused(f"{file} " + "; ".join(problems))
     return progress
 
 
@@ -357,11 +367,15 @@ def refuse_foreign(workspace):
         )
 
 
-def write_progress(workspace, progress):
-    progress["updatedAt"] = now_text()
+def refuse_problems(progress):
     problems = progress_problems(progress)
     if problems:
         raise Refused("; ".join(problems))
+
+
+def write_progress(workspace, progress):
+    progress["updatedAt"] = now_text()
+    refuse_problems(progress)
     text = json.dumps(progress, ensure_ascii=False, indent=2)
     write_text(inside(workspace, PROGRESS), text + "\n")
 
@@ -385,7 +399,7 @@ def is_stale(progress):
     return datetime.now(timezone.utc) - parse_time(progress["updatedAt"]) > STALE_AFTER
 
 
-def describe(progress):
+def describe(progress, record=False):
     line = progress["task"]
     plan = progress.get("plan", [])
     for number, part in enumerate(plan, 1):
@@ -394,6 +408,9 @@ def describe(progress):
             line += f"; {part['name']}{badge} ({number} of {len(plan)})"
     if "agent" in progress:
         line = f"{progress['agent']}: {line}"
+    if record and progress["state"] != "finished":
+        # Earlier work is never running, whatever its state.
+        return f"{line}; not finished, last updated at {progress['updatedAt']}"
     if progress["state"] == "waiting":
         line += "; waiting for you: " + "; ".join(progress["waitingFor"])
     if progress["state"] == "finished":
@@ -401,6 +418,87 @@ def describe(progress):
     if is_stale(progress):
         line += f"; stale since {progress['updatedAt']}"
     return line
+
+
+# Earlier work
+
+
+def record_names(workspace):
+    """The newest first."""
+    folder = inside(workspace, HISTORY)
+    if not folder.is_dir():
+        return []
+    found = [path.name for path in folder.iterdir() if RECORD.fullmatch(path.name) and (path / "progress.json").is_file()]
+    # A second record of one moment has a number behind the same time.
+    return sorted(found, key=lambda name: (name[:20], int(name[21:] or 1)), reverse=True)
+
+
+def record_folder(workspace, name):
+    """The folder of the record, refused when there is none of that name."""
+    # Compared with the names found, so that no name leads elsewhere.
+    if name not in record_names(workspace):
+        raise Refused(f"there is no earlier work named {name}; `history` lists what there is")
+    return inside(workspace, f"{HISTORY}/{name}")
+
+
+def set_aside(workspace):
+    """Moves the work that is here to the history, with the extensions that end
+    with it. The record is complete before anything is removed, so a failure on
+    the way loses nothing."""
+    if not inside(workspace, PROGRESS).exists():
+        return
+    exclude_from_git(workspace, HISTORY)
+    files = [*map(extension_file, ending_extensions(workspace)), PROGRESS]
+    history = inside(workspace, HISTORY)
+    history.mkdir(parents=True, exist_ok=True)
+    moment = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
+    name, number = moment, 1
+    while (history / name).exists():
+        number += 1
+        name = f"{moment}-{number}"
+    staging = history / f".{name}.new"
+    try:
+        staging.mkdir()
+        for file in files:
+            source = inside(workspace, file)
+            shutil.copy2(source, staging / source.name)
+        replace(staging, history / name)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    for file in files:
+        inside(workspace, file).unlink()
+    print(f"Moved to the history: {name}")
+
+
+def bring_back(workspace, name):
+    """Makes a record the current work again, in the place of what is here."""
+    folder = record_folder(workspace, name)
+    try:
+        progress = read_progress(workspace, f"{HISTORY}/{name}/progress.json")
+    except Refused as problem:
+        raise Refused(f"the record {name} cannot be taken over: {problem}") from problem
+    files = [path for path in folder.glob("progress.*.json")]
+    staying = set(extension_names(workspace)) - set(ending_extensions(workspace))
+    for path in files:
+        if path.name in {Path(extension_file(kept)).name for kept in staying}:
+            raise Refused(f"{path.name} is here already and its owner keeps it, so the one in the record cannot come back")
+    set_aside(workspace)
+    remove_extensions(workspace)
+    for path in files:
+        shutil.copy2(path, inside(workspace, f".transparent-agent/{path.name}"))
+    here = extension_names(workspace)
+    listed = [known for known in progress.get("extensions", []) if known in here]
+    progress["extensions"] = listed + [other for other in here if is_extension_name(other) and other not in listed]
+    exclude_from_git(workspace, PROGRESS)
+    write_progress(workspace, progress)
+    remove_record(workspace, name)
+
+
+def remove_record(workspace, name):
+    shutil.rmtree(record_folder(workspace, name))
+    history = inside(workspace, HISTORY)
+    if not any(history.iterdir()):
+        history.rmdir()
 
 
 # The progress viewer
@@ -543,28 +641,26 @@ def refuse_done_alone(arguments):
         raise Refused("--done needs --plan with what is left to do")
 
 
+def refuse_other_work(workspace, advice):
+    """Refuses while work is running here, or when it cannot be read."""
+    try:
+        other = read_progress(workspace)
+    except Refused as problem:
+        raise Refused(f"{problem}. Ask the user, then repair it{advice}") from problem
+    if other is not None and other["state"] != "finished" and not is_stale(other):
+        raise Refused(
+            f"other work is running: {describe(other)}. "
+            f"Ask the user which work continues: `take-over` goes on with this one{advice}"
+        )
+
+
 def start(workspace, arguments):
     refuse_done_alone(arguments)
     # Before anything is written: broken markers stop the whole start.
     find_section(read_text(inside(workspace, "AGENTS.md")) or "")
     refuse_foreign(workspace)
     if not arguments.replace:
-        try:
-            other = read_progress(workspace)
-        except Refused as problem:
-            raise Refused(f"{problem}. Ask the user, then repair it or use --replace") from problem
-        if other is not None and other["state"] == "finished":
-            raise Refused(
-                f"finished work is kept here for the user: {describe(other)}. "
-                "Ask the user whether it may go: then `clear` removes it, or `start --replace` "
-                "drops it for yours; `take-over` reopens it"
-            )
-        if other is not None and not is_stale(other):
-            raise Refused(
-                f"other work is running: {describe(other)}. "
-                "Ask the user which work continues: `take-over` goes on with this one, "
-                "and `start --replace` drops it for yours"
-            )
+        refuse_other_work(workspace, ", or use `start --replace`, which moves it to the history")
     progress = {"format": FORMAT, "task": arguments.task, "state": "working"}
     progress["startedAt"] = now_text()
     given = vars(arguments)
@@ -577,6 +673,9 @@ def start(workspace, arguments):
         set_plan(progress, arguments.plan, arguments.done)
     if arguments.status is not None:
         set_current_status(progress, arguments.status)
+    # Before the earlier work moves away: a mistake here must change nothing.
+    refuse_problems({**progress, "updatedAt": now_text()})
+    set_aside(workspace)
     remove_extensions(workspace)
     # Their owners kept them for later work, such as this.
     kept = [name for name in extension_names(workspace) if is_extension_name(name)]
@@ -626,6 +725,12 @@ def wait(workspace, arguments):
 
 
 def take_over(workspace, arguments):
+    if not is_line(arguments.agent):
+        raise Refused("--agent needs your tool's name")
+    if arguments.record is not None:
+        refuse_foreign(workspace)
+        refuse_other_work(workspace, ", and the record waits until it is finished")
+        bring_back(workspace, arguments.record)
     progress = read_progress(workspace)
     if progress is None:
         raise Refused("no work is running here; use `start` first")
@@ -718,8 +823,24 @@ def finish(workspace, _arguments):
     print(f"The user opens it with {workspace / OPENER}; run `clear` only once they agree.")
 
 
-def clear(workspace, _arguments):
-    """Removes finished work; run it only when the user agrees."""
+def history(workspace, _arguments):
+    names = record_names(workspace)
+    if not names:
+        print("There is no earlier work.")
+    for name in names:
+        try:
+            line = describe(read_progress(workspace, f"{HISTORY}/{name}/progress.json"), record=True)
+        except Refused:
+            line = "cannot be read"
+        print(f"{name}  {line}")
+
+
+def clear(workspace, arguments):
+    """Removes finished work, or one record; run it only when the user agrees."""
+    if arguments.record is not None:
+        remove_record(workspace, arguments.record)
+        print(f"Cleared {arguments.record}.")
+        return
     refuse_foreign(workspace)
     try:
         progress = read_progress(workspace)
@@ -744,7 +865,10 @@ def view(workspace, arguments):
     """Runs the live terminal UI for .transparent-agent/progress.json."""
     set_viewer(workspace)
     script = inside(workspace, OPENER)
-    command = [sys.executable, str(script), str(inside(workspace, ".transparent-agent")), "--interval", str(arguments.interval)]
+    shown = inside(workspace, ".transparent-agent")
+    if arguments.record is not None:
+        shown = record_folder(workspace, arguments.record)
+    command = [sys.executable, str(script), str(shown), "--interval", str(arguments.interval)]
     if arguments.once:
         command.append("--once")
     done = subprocess.run(command)
@@ -789,6 +913,8 @@ def workspace_problems(workspace):
     for file in (PROGRESS, *VIEWER):
         if (git(workspace, "ls-files", "--", file) or "").strip():
             yield f"{file} is staged or committed; run `git rm --cached {file}`"
+    if (git(workspace, "ls-files", "--", HISTORY) or "").strip():
+        yield f"{HISTORY} is staged or committed; run `git rm -r --cached {HISTORY}`"
     found = extension_names(workspace)
     for name in found:
         try:
@@ -838,7 +964,7 @@ def parse(arguments):
     command.add_argument("--task", required=True, help="the work in one line")
     command.add_argument("--done-when", nargs="+", metavar="CONDITION", help="what will be true when it is finished, one condition each")
     command.add_argument("--agent", help="your tool's name")
-    command.add_argument("--replace", action="store_true", help="take the place of other work")
+    command.add_argument("--replace", action="store_true", help="take the place of other work, which moves to the history")
     command.add_argument("--no-section", action="store_true", help="leave AGENTS.md alone")
     command = add(update, "say what happens now", work)
     command.add_argument("--task", help="the work in one line, when it changed")
@@ -848,6 +974,7 @@ def parse(arguments):
     command.add_argument("question", nargs="+")
     command = add(take_over, "continue the work of another agent or session")
     command.add_argument("--agent", required=True, help="your tool's name")
+    command.add_argument("--record", metavar="NAME", help="earlier work to go on with, as `history` names it")
     command = add(extend, "show something of your own workflow")
     command.add_argument("name", help="your workflow's name, such as photo-sorter")
     command.add_argument("--title", help="a heading for the user")
@@ -860,10 +987,13 @@ def parse(arguments):
     add(status, "print the work in one line")
     add(check, "find what breaks the standard")
     add(finish, "mark the work finished and keep it for the user")
-    add(clear, "remove finished work, once the user agrees")
+    add(history, "list the earlier work, the newest first")
+    command = add(clear, "remove finished work, once the user agrees")
+    command.add_argument("--record", metavar="NAME", help="remove this earlier work instead")
     command = add(view, "open the live terminal UI for the progress file")
     command.add_argument("--interval", type=float, default=1.0, help="seconds between refreshes")
     command.add_argument("--once", action="store_true", help="print once and exit")
+    command.add_argument("--record", metavar="NAME", help="show this earlier work instead")
     return parser.parse_args(arguments)
 
 

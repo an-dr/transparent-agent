@@ -24,7 +24,7 @@ While it works, the agent keeps `.transparent-agent/progress.json` up to date:
 
 Besides the number of the format, only the task, whether the agent works or waits, and the time of the last update are required. It is a summary for others, not the agent's memory or a log.
 
-The agent also adds a short section to `AGENTS.md`, so that other agents that open the folder know about the work. When the work ends, it removes the section and marks the work finished, but keeps the file: you read the results, build on them, or object to a decision. It deletes the file only once you agree.
+The agent also adds a short section to `AGENTS.md`, so that other agents that open the folder know about the work. When the work ends, it removes the section and marks the work finished, but keeps the file: you read the results, build on them, or object to a decision. New work never deletes it either: the earlier record moves to `.transparent-agent/history/`, and you can ask the agent to list, show, or continue it. The agent deletes a record only once you agree.
 
 **Run `python .transparent-agent/open-progress.py` (or double-click `.transparent-agent/open-progress.cmd` on Windows)** to follow the work in a live terminal UI: the agent puts this script beside the progress file, and it updates automatically as the file changes.
 
