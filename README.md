@@ -24,7 +24,7 @@ While it works, the agent keeps `.transparent-agent/progress.json` up to date:
 
 Besides the number of the format, only the task, whether the agent works or waits, and the time of the last update are required. It is a summary for others, not the agent's memory or a log.
 
-The agent also adds a short section to `AGENTS.md`, so that other agents that open the folder know about the work. When the work ends, it removes the section and marks the work finished, but keeps the file: you read the results, build on them, or object to a decision. New work never deletes it either: the earlier record moves to `.transparent-agent/history/`, and you can ask the agent to list, show, or continue it. The agent deletes a record only once you agree.
+The agent also adds a short section to `AGENTS.md`: it tells other agents that open the folder about the work, and reminds the working agent to report when its context was summarized, in tools that load `AGENTS.md` again after that. The section says that it must not be committed. When every step is done, the agent removes the section and marks the work finished, but keeps the file: you read the results, build on them, or object to a decision. New work never deletes it either: the earlier record moves to `.transparent-agent/history/`, and you can ask the agent to list, show, or continue it. The agent deletes a record only once you agree.
 
 **Run `python .transparent-agent/open-progress.py` (or double-click `.transparent-agent/open-progress.cmd` on Windows)** to follow the work in a live terminal UI: the agent puts this script beside the progress file, and it updates automatically as the file changes.
 
@@ -65,6 +65,14 @@ The viewer redraws automatically as the agent updates `progress.json`, with keyb
 | check the files you read or write | the JSON Schemas of [the progress file](schema/progress.schema.json) and of [an extension](schema/extension.schema.json)                                                             |
 | look up a rule or a field         | the [specification](SPECIFICATION.md)                                                                                                                                                |
 | change the standard               | [CONTRIBUTING.md](CONTRIBUTING.md)                                                                                                                                                   |
+
+## Keep the temporary section out of Git
+
+The agent's `check` command finds the temporary `AGENTS.md` section when it is staged. To stop it for everyone, put this into a pre-commit hook or a CI step; it prints the files that hold the section and fails:
+
+```sh
+if git grep --cached -l "ai-section:begin id=ai-progress" -- "AGENTS.md" "**/AGENTS.md"; then exit 1; fi
+```
 
 ## Show that you support it
 
