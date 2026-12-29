@@ -690,6 +690,22 @@ class TransparentAgent(unittest.TestCase):
                 self.run_script("check", code=0 if valid else 1)
 
 
+class Rules(unittest.TestCase):
+    def test_every_rule_that_is_named_exists(self):
+        folder = SCRIPT.parent.parent / "references"
+        known = re.findall(r"^\| ([RE]\d+) ", read(folder / "rules.md"), re.M)
+        self.assertEqual(len(known), len(set(known)))
+        for page in (folder / "extensions.md", folder / "review-skill.md", ROOT / "tests/review-sample/README.md"):
+            self.assertLessEqual(set(re.findall(r"\b[RE]\d+\b", read(page))), set(known), page.name)
+
+    def test_the_skill_links_only_to_what_is_installed_with_it(self):
+        skill = SCRIPT.parent.parent
+        for page in skill.rglob("*.md"):
+            for link in re.findall(r"\]\((?!https?://|#)([^)#]+)", read(page)):
+                target = (page.parent / link).resolve()
+                self.assertTrue(target.exists() and target.is_relative_to(skill), f"{page.name}: {link}")
+
+
 class Version(unittest.TestCase):
     def test_the_specification_and_the_changelog_name_the_same(self):
         version = re.search(r"\*\*Version:\*\* (\S+)", read("SPECIFICATION.md")).group(1)

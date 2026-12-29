@@ -6,7 +6,7 @@ The [specification](SPECIFICATION.md) is the authority. The schemas, the text of
 
 Every feature is complete with only this skill and Python installed. A workflow may add to it through an [extension](SPECIFICATION.md#extensions), but nothing here needs one, names one as a requirement, or is left out because some workflow has it. The tests use no workflow besides the example in the skill.
 
-The rules that a skill or an extension must keep are numbered in [rules.md](plugins/transparent-agent/skills/transparent-agent/references/rules.md). The guide for extensions and the review of a skill refer to them there. Numbers are never reused.
+The rules that a skill or an extension must keep are numbered in [rules.md](plugins/transparent-agent/skills/transparent-agent/references/rules.md). The guide for extensions and the review of a skill refer to them there. Numbers are never reused. After a change to the rules or to the review, try the review on its [sample](tests/review-sample/README.md).
 
 ## Check
 

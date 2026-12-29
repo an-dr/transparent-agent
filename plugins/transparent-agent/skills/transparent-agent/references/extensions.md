@@ -36,4 +36,4 @@ Leave `keep` out unless the file is your workflow's own state and must outlive t
 1. Run your workflow in an empty folder and `check` after every call in the table above. It finds broken files, unlisted extensions, and a stage that is current after the work is finished.
 2. At each moment, also read the output of `status`, which knows no extension. It must name the right step and the open question.
 3. Finish, delete the extension file and its name in `extensions`, and open `view`. Nothing the user needs may be missing.
-4. `check` cannot judge meaning, such as a question written as an ordinary line. Read the rules once more against your instructions.
+4. `check` cannot judge meaning, such as a question written as an ordinary line. Read the rules once more against your instructions, or ask for a review by [review-skill.md](review-skill.md).
