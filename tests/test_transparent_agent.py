@@ -6,6 +6,7 @@ Run with `python -m unittest discover -s tests`.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -78,6 +79,7 @@ class TransparentAgent(unittest.TestCase):
             self.states(), {"Read": "done", "Sort again": "current", "Report": "next"}
         )
         self.run_script("update", "--next")
+        self.assertTrue(self.agents.exists())
         self.run_script("update", "--next")
         self.assertIn("no part left", self.run_script("update", "--next", code=1))
 
@@ -186,7 +188,7 @@ class TransparentAgent(unittest.TestCase):
         self.assertIn("no earlier work", self.run_script("history"))
         self.run_script("start", "--task", "First", "--plan", "A", "B")
         self.run_script("extend", "shown", "--title", "Shown")
-        self.run_script("finish")
+        self.run_script("finish", "--unfinished")
         self.run_script("start", "--task", "Second")
         name = self.records()[0].name
         self.assertIn("First", self.run_script("view", "--once", "--record", name))
@@ -257,6 +259,42 @@ class TransparentAgent(unittest.TestCase):
         self.progress.write_text(json.dumps(work), encoding="utf-8")
         self.run_script("update")
         self.assertEqual(self.read()["stepSince"], work["updatedAt"])
+
+    def test_finish_refuses_while_the_plan_is_not_done(self):
+        self.run_script("start", "--task", "Work", "--plan", "A", "B", "C", "--status", "Testing")
+        before = (self.progress.read_bytes(), self.agents.read_bytes())
+        self.assertIn("left: B; C", self.run_script("finish", code=1))
+        self.assertEqual((self.progress.read_bytes(), self.agents.read_bytes()), before)
+        self.run_script("finish", "--unfinished")
+        self.assertEqual(self.states(), {"A": "next", "B": "next", "C": "next"})
+        self.assertEqual(self.read()["state"], "finished")
+        self.assertFalse(self.agents.exists())
+        self.assertIn("No problems", self.run_script("check"))
+        self.run_script("finish")
+
+        self.run_script("take-over", "--agent", "B")
+        self.assertIn("must report it", self.agents.read_text("utf-8"))
+        self.run_script("update", "--next")
+        self.assertEqual(self.states(), {"A": "current", "B": "next", "C": "next"})
+        self.run_script("update", "--plan", "A")
+        self.run_script("finish")
+        self.assertEqual(self.states(), {"A": "done"})
+        self.run_script("take-over", "--agent", "B", "--no-section")
+        self.assertFalse(self.agents.exists())
+
+    def test_the_search_in_the_readme_finds_a_staged_section(self):
+        command = shlex.split(re.search(r"^if (git grep.*); then exit 1; fi$", read("README.md"), re.M).group(1))
+        self.git("init", "-q")
+        self.run_script("start", "--task", "Work")
+
+        def search():
+            return subprocess.run(command, cwd=self.folder, capture_output=True, encoding="utf-8").stdout.split()
+
+        self.assertEqual(search(), [])
+        (self.folder / "inner").mkdir()
+        (self.folder / "inner/AGENTS.md").write_bytes(self.agents.read_bytes())
+        self.git("add", ".")
+        self.assertEqual(search(), ["AGENTS.md", "inner/AGENTS.md"])
 
     def picture(self, path):
         file = self.folder / path

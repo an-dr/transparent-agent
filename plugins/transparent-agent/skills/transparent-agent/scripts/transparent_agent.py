@@ -801,6 +801,8 @@ def wait(workspace, arguments):
 def take_over(workspace, arguments):
     if not is_line(arguments.agent):
         raise Refused("--agent needs your tool's name")
+    # Before anything is written: broken markers stop the whole command.
+    find_section(read_text(inside(workspace, "AGENTS.md")) or "")
     if arguments.record is not None:
         refuse_foreign(workspace)
         refuse_other_work(workspace, ", and the record waits until it is finished")
@@ -808,6 +810,7 @@ def take_over(workspace, arguments):
     progress = read_progress(workspace)
     if progress is None:
         raise Refused("no work is running here; use `start` first")
+    reopened = arguments.record is not None or progress["state"] == "finished"
     if progress["state"] == "finished":
         # The user builds on finished work, or objects to it.
         progress["state"] = "working"
@@ -815,6 +818,8 @@ def take_over(workspace, arguments):
     progress["agent"] = arguments.agent
     write_progress(workspace, progress)
     set_viewer(workspace)
+    if reopened and not arguments.no_section:
+        set_section(workspace)
     print(describe(progress))
     for decision in progress.get("decisions", []):
         print(f"Decided: {decision_text(decision)}")
@@ -900,19 +905,25 @@ def status(workspace, _arguments):
     print("No work is running." if progress is None else describe(progress))
 
 
-def finish(workspace, _arguments):
+def finish(workspace, arguments):
     """Marks the work finished and keeps it, so the user can read it, build on
     it, or object to a decision. Only `clear` removes it."""
     refuse_foreign(workspace)
     progress = read_progress(workspace)
     if progress is None:
         raise Refused("no work is running here; there is nothing to finish")
+    left = [part["name"] for part in progress.get("plan", []) if part["state"] == "next"]
+    if progress["state"] != "finished" and left and not arguments.unfinished:
+        raise Refused(
+            f"the plan is not done; left: {'; '.join(left)}. Do these parts, or drop what is not needed "
+            "with `update --plan`. Work that is given up ends with `finish --unfinished`"
+        )
     remove_section(workspace)
     if progress["state"] != "finished":
         progress["state"] = "finished"
         for part in progress.get("plan", []):
             if part["state"] == "current":
-                part["state"] = "done"
+                part["state"] = "next" if arguments.unfinished else "done"
                 part.pop("status", None)
         progress.pop("waitingFor", None)
         progress.pop("step", None)
@@ -1085,6 +1096,7 @@ def parse(arguments):
     command = add(take_over, "continue the work of another agent or session")
     command.add_argument("--agent", required=True, help="your tool's name")
     command.add_argument("--record", metavar="NAME", help="earlier work to go on with, as `history` names it")
+    command.add_argument("--no-section", action="store_true", help="leave AGENTS.md alone when the work is reopened")
     command = add(extend, "show something of your own workflow")
     command.add_argument("name", help="your workflow's name, such as photo-sorter")
     command.add_argument("--title", help="a heading for the user")
@@ -1098,7 +1110,8 @@ def parse(arguments):
     command.add_argument("path", nargs="+", help="an image inside the workspace")
     add(status, "print the work in one line")
     add(check, "find what breaks the standard")
-    add(finish, "mark the work finished and keep it for the user")
+    command = add(finish, "mark the work finished and keep it for the user")
+    command.add_argument("--unfinished", action="store_true", help="give the work up, with parts of the plan not done")
     add(history, "list the earlier work, the newest first")
     command = add(clear, "remove finished work, once the user agrees")
     command.add_argument("--record", metavar="NAME", help="remove this earlier work instead")

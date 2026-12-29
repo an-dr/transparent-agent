@@ -41,13 +41,15 @@ An agent reports work that takes several steps or may wait for a person. It need
 
 ### Take over
 
-Another agent, or a new session of the same one, continues the work when the person says so, finished work included, so a person can build on it or have a decision redone. It keeps the file, puts its own name in `agent`, sets finished work back to `working` without `finishedAt`, and goes on from the plan. The task, the plan, the decisions, and open questions stay as they are.
+Another agent, or a new session of the same one, continues the work when the person says so, finished work included, so a person can build on it or have a decision redone. It keeps the file, puts its own name in `agent`, sets finished work back to `working` without `finishedAt`, adds the [temporary section](#temporary-section) again if it was removed, and goes on from the plan. The task, the plan, the decisions, and open questions stay as they are.
 
 [Earlier work](#earlier-work) is taken over the same way, after its files are moved back. Finished or stale work in its place moves to earlier work first; other work stops it, as at the [start](#start).
 
 ### Finish
 
-Before reporting the work as finished or abandoned, set `state` to `finished` and `finishedAt` to the time, mark the current part of the plan done, remove `waitingFor`, `step`, and `stepSince`, and remove the temporary section if there is one. Keep the progress file, the viewer, and the extensions: the person reads the results there, builds on them, or objects to a decision.
+Work is finished when no part of the plan is `next`: do those parts, or take out what is no longer needed. Work that is given up before that ends with those parts left as `next`, and the current one set to `next` too, so the person sees what was not done.
+
+Before reporting the work as finished or abandoned, set `state` to `finished` and `finishedAt` to the time, mark the current part of finished work done, remove `waitingFor`, `step`, and `stepSince`, and remove the temporary section if there is one. Keep the progress file, the viewer, and the extensions: the person reads the results there, builds on them, or objects to a decision.
 
 ### Clear
 
@@ -146,6 +148,8 @@ A workflow or a tool may show more than the progress file does, such as its own 
 ## Temporary section
 
 The last section of `AGENTS.md` in the workspace, unless it is [left out](#start), with exactly the text of [agents-section.md](plugins/transparent-agent/skills/transparent-agent/assets/agents-section.md), markers included. If the file does not exist, create it.
+
+It requires the agent that does the work to report it, and brings that rule back when the agent's context was summarized, in tools that load `AGENTS.md` again after that. A workflow named in `extensions` may replace how the work is reported, such as with commands of its own, but not the rules of this standard.
 
 The markers are part of the standard: tools find, replace, and remove the section by its `id`. Removing the section leaves the rest of the file unchanged, and deletes the file if nothing else is in it.
 
