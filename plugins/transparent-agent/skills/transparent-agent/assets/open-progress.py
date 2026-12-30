@@ -289,28 +289,100 @@ def render_extension(ext, inner, pal):
     return lines
 
 
-def count_records(folder):
-    """How many pieces of earlier work are kept beside this one."""
+def list_records(folder):
+    """Earlier work record names under history/, newest first."""
     try:
-        return sum(
-            1
+        found = [
+            path.name
             for path in (folder / "history").iterdir()
             if RECORD.fullmatch(path.name) and (path / "progress.json").is_file()
-        )
+        ]
     except OSError:
-        return 0
+        return []
+    return sorted(found, key=lambda name: (name[:20], int(name[21:] or 1)), reverse=True)
 
 
-def render(folder, width, height, pal, now=None, full_plan=True):
+def count_records(folder):
+    """How many pieces of earlier work are kept beside this one."""
+    return len(list_records(folder))
+
+
+def summarize_entry(folder, record=None):
+    """One-line summary `(state_tag, task)` for live progress or a history record."""
+    target = folder if record is None else folder / "history" / record
+    try:
+        data = json.loads((target / "progress.json").read_bytes().decode("utf-8", errors="replace"))
+        if not isinstance(data, dict) or data.get("format") != FORMAT:
+            return ("ERROR", "unreadable progress.json")
+        task = plain(data.get("task", ""))
+        state = plain(data.get("state", ""))
+        if record is not None and state != "finished":
+            return ("STOPPED", task)
+        return (state.upper() or "?", task)
+    except FileNotFoundError:
+        return ("EMPTY", "No active work")
+    except (OSError, *BROKEN):
+        return ("ERROR", "cannot read progress.json")
+
+
+def render_history(folder, width, pal, selected=0, active_record=None):
+    """Renders the interactive history picker box."""
+    width = max(48, min(width, 104))
+    inner = width - 4
+    records = list_records(folder)
+    entries = [None, *records]
+    selected = max(0, min(selected, len(entries) - 1))
+    rows = []
+    for idx, rec in enumerate(entries):
+        tag, task = summarize_entry(folder, rec)
+        label = "Live (current)" if rec is None else rec
+        marker = "▸ " if idx == selected else "  "
+        open_tag = " *" if rec == active_record else ""
+        head = f"{marker}{label}{open_tag}  [{tag}]"
+        avail = max(12, inner - len(head) - 2)
+        summary = task if len(task) <= avail else task[: avail - 1] + "…"
+        line = f"{head}  {summary}" if summary else head
+        if len(line) > inner:
+            line = line[: inner - 1] + "…"
+        if idx == selected:
+            rows.append(pal.bold(pal.cyan(line)))
+        elif rec == active_record:
+            rows.append(pal.bold(line))
+        else:
+            rows.append(line)
+    if not records:
+        rows.append("")
+        rows.append(pal.dim("No earlier work in .transparent-agent/history yet."))
+    return box("History  (Enter to open · Esc to close)", rows, width, pal, accent=pal.cyan), {"1": 0}
+
+
+def render(folder, width, height, pal, now=None, full_plan=True, record=None):
     """Renders the full TUI frame as `(lines, anchors)` where `anchors` maps
     section keys ('1'..'5', 'current') to 0-based line indices."""
     now = now or datetime.now(timezone.utc)
     width = max(48, min(width, 104))
     inner = width - 4
-    progress_path = folder / "progress.json"
     anchors = {"1": 0}
     records = count_records(folder)
-    earlier = f"Earlier work kept: {records} in .transparent-agent/history"
+    earlier = f"Earlier work kept: {records} in .transparent-agent/history (press h to browse)"
+
+    if record is not None:
+        if record not in list_records(folder):
+            return (
+                box(
+                    "History",
+                    [pal.red(f"No earlier work named {plain(record)}.")],
+                    width,
+                    pal,
+                    accent=pal.red,
+                ),
+                anchors,
+            )
+        target_folder = folder / "history" / record
+    else:
+        target_folder = folder
+
+    progress_path = target_folder / "progress.json"
 
     try:
         raw = progress_path.read_bytes().decode("utf-8", errors="replace")
@@ -342,7 +414,7 @@ def render(folder, width, height, pal, now=None, full_plan=True):
         task = plain(progress["task"])
         state = progress["state"]
         updated_at = progress["updatedAt"]
-        stale = state == "working" and (now - parse_utc(updated_at)) > STALE_AFTER
+        stale = record is None and state == "working" and (now - parse_utc(updated_at)) > STALE_AFTER
     except BROKEN as error:
         return (
             box(
@@ -355,7 +427,10 @@ def render(folder, width, height, pal, now=None, full_plan=True):
             anchors,
         )
 
-    if stale:
+    if record is not None:
+        badge = pal.green(" HISTORY · FINISHED ") if state == "finished" else pal.yellow(" HISTORY · UNFINISHED ")
+        state_accent = pal.green if state == "finished" else pal.yellow
+    elif stale:
         badge = pal.yellow(" STALE ")
         state_accent = pal.yellow
     elif state == "waiting":
@@ -472,7 +547,7 @@ def render(folder, width, height, pal, now=None, full_plan=True):
     for name in progress.get("extensions", []):
         if not NAME.fullmatch(name):
             continue
-        ext_path = folder / f"progress.{name}.json"
+        ext_path = target_folder / f"progress.{name}.json"
         try:
             ext = json.loads(ext_path.read_bytes().decode("utf-8", errors="replace"))
             if isinstance(ext, dict) and isinstance(ext.get("title"), str):
@@ -509,7 +584,9 @@ def read_key(timeout):
                         "G": "home",
                         "O": "end",
                     }.get(code)
-                if ch in ("q", "Q", "\x1b", "\x03"):
+                if ch == "\x1b":
+                    return "esc"
+                if ch in ("q", "Q", "\x03"):
                     return "quit"
                 return ch
             time.sleep(0.03)
@@ -528,7 +605,7 @@ def read_key(timeout):
         ch = sys.stdin.read(1)
         if ch == "\x1b":
             if not select.select([sys.stdin], [], [], 0.03)[0]:
-                return "quit"
+                return "esc"
             seq = sys.stdin.read(1)
             if seq == "[" and select.select([sys.stdin], [], [], 0.03)[0]:
                 code = sys.stdin.read(1)
@@ -544,7 +621,7 @@ def read_key(timeout):
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
 
-def run_tui(folder, interval, once):
+def run_tui(folder, interval, once, record=None):
     sys.stdout.reconfigure(encoding="utf-8")
     is_tty = sys.stdout.isatty()
     use_color = is_tty and "NO_COLOR" not in os.environ
@@ -554,7 +631,7 @@ def run_tui(folder, interval, once):
 
     if once or not is_tty:
         size = shutil.get_terminal_size(fallback=(96, 36))
-        lines, _ = render(folder, size.columns - 1, size.lines, pal, full_plan=True)
+        lines, _ = render(folder, size.columns - 1, size.lines, pal, full_plan=True, record=record)
         print("\n".join(lines), flush=True)
         return
 
@@ -563,20 +640,29 @@ def run_tui(folder, interval, once):
     sys.stdout.flush()
     scroll = 0
     following = True
+    active_record = record
+    picking = False
+    selected = 0
     last_frame = None
     try:
         while True:
             size = shutil.get_terminal_size(fallback=(96, 36))
             view_h = max(5, size.lines - 2)
+            records = list_records(folder)
+            if active_record is not None and active_record not in records:
+                active_record = None
             try:
-                lines, anchors = render(folder, size.columns - 1, size.lines, pal, full_plan=True)
+                if picking:
+                    lines, anchors = render_history(folder, size.columns - 1, pal, selected=selected, active_record=active_record)
+                else:
+                    lines, anchors = render(folder, size.columns - 1, size.lines, pal, full_plan=True, record=active_record)
             except OSError:
                 if read_key(interval) == "quit":
                     break
                 continue
 
             max_scroll = max(0, len(lines) - view_h)
-            if following and "current" in anchors:
+            if not picking and following and "current" in anchors:
                 target = anchors["current"] - view_h // 2
                 scroll = max(0, min(max_scroll, target))
             else:
@@ -588,9 +674,14 @@ def run_tui(folder, interval, once):
 
             end_line = min(len(lines), scroll + view_h)
             pos = f"{scroll + 1}-{end_line}/{len(lines)}" if len(lines) > view_h else "All"
-            follow_tag = pal.cyan("Follow:ON") if following else pal.dim("Follow:OFF")
-            hints = pal.dim("↑↓/jk Scroll · PgUp/Dn · f Follow · 1-5 Jump · q Quit")
-            footer = f"  {pal.dim(pos)}  {follow_tag}  ·  {hints}"
+            if picking:
+                hints = pal.dim("↑↓/jk Select · Enter Open · Esc/h Back · q Quit")
+                footer = f"  {pal.cyan('HISTORY')}  ·  {hints}"
+            else:
+                mode_tag = pal.yellow(f"History:{active_record}") if active_record else (pal.cyan("Follow:ON") if following else pal.dim("Follow:OFF"))
+                back_hint = " · Esc Live" if active_record else ""
+                hints = pal.dim(f"↑↓/jk Scroll · f Follow · h History · [/] Switch{back_hint} · q Quit")
+                footer = f"  {pal.dim(pos)}  {mode_tag}  ·  {hints}"
 
             frame = "\n".join([*visible, "", footer])
             if frame != last_frame:
@@ -603,6 +694,41 @@ def run_tui(folder, interval, once):
                 continue
             if key == "quit":
                 break
+            if picking:
+                entries = [None, *records]
+                if key in ("up", "k"):
+                    selected = max(0, selected - 1)
+                elif key in ("down", "j"):
+                    selected = min(len(entries) - 1, selected + 1)
+                elif key in ("\r", "\n"):
+                    active_record = entries[selected]
+                    picking = False
+                    scroll = 0
+                    following = active_record is None
+                elif key in ("esc", "h", "H"):
+                    picking = False
+                continue
+            if key == "esc":
+                if active_record is not None:
+                    active_record = None
+                    scroll = 0
+                    following = True
+                    continue
+                break
+            if key in ("h", "H"):
+                entries = [None, *records]
+                selected = entries.index(active_record) if active_record in entries else 0
+                picking = True
+                scroll = 0
+                continue
+            if key in ("[", "]") and records:
+                entries = [None, *records]
+                idx = entries.index(active_record) if active_record in entries else 0
+                idx = (idx + 1) % len(entries) if key == "[" else (idx - 1) % len(entries)
+                active_record = entries[idx]
+                scroll = 0
+                following = active_record is None
+                continue
             if key in ("up", "k"):
                 following = False
                 scroll = max(0, scroll - 1)
@@ -654,11 +780,12 @@ def main():
     )
     parser.add_argument("--interval", type=float, default=1.0, help="seconds between refreshes")
     parser.add_argument("--once", action="store_true", help="print once and exit")
+    parser.add_argument("--record", metavar="NAME", help="open an earlier record from history/")
     given = parser.parse_args()
     folder = given.folder.resolve()
     if (folder / ".transparent-agent").is_dir():
         folder = folder / ".transparent-agent"
-    run_tui(folder, given.interval, given.once)
+    run_tui(folder, given.interval, given.once, record=given.record)
 
 
 if __name__ == "__main__":

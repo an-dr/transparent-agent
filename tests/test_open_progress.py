@@ -122,6 +122,45 @@ class OpenProgressTests(unittest.TestCase):
         self.write("progress.json", work)
         self.assertNotIn("\x1b", "\n".join(self.render()[0]))
 
+    def test_renders_history_picker_and_earlier_records(self):
+        self.write("progress.json", {**cases.MINIMAL, "task": "Current task"})
+        older = self.folder / "history" / "2026-12-14T10-00-00Z"
+        newer = self.folder / "history" / "2026-12-15T12-00-00Z"
+        older.mkdir(parents=True)
+        newer.mkdir(parents=True)
+        (older / "progress.json").write_text(
+            json.dumps({**cases.MINIMAL, "task": "Older task", "state": "finished", "finishedAt": "2026-12-14T10-00-00Z"}),
+            encoding="utf-8",
+        )
+        (newer / "progress.json").write_text(
+            json.dumps({**cases.MINIMAL, "task": "Newer task", "state": "working"}),
+            encoding="utf-8",
+        )
+
+        self.assertEqual(viewer.list_records(self.folder), ["2026-12-15T12-00-00Z", "2026-12-14T10-00-00Z"])
+        picker_lines, _ = viewer.render_history(self.folder, 72, PAL, selected=1, active_record=None)
+        picker_text = "\n".join(picker_lines)
+        self.assertIn("Live (current)", picker_text)
+        self.assertIn("2026-12-15T12-00-00Z", picker_text)
+        self.assertIn("2026-12-14T10-00-00Z", picker_text)
+        for line in picker_lines:
+            if line:
+                self.assertEqual(viewer.visible_len(line), 72)
+
+        # Viewing an unfinished history record marks it as HISTORY · UNFINISHED (never running/stale)
+        rec_lines, _ = viewer.render(self.folder, 72, 36, PAL, now=NOW, record="2026-12-15T12-00-00Z")
+        rec_text = "\n".join(rec_lines)
+        self.assertIn("HISTORY · UNFINISHED", rec_text)
+        self.assertIn("Newer task", rec_text)
+
+        # Viewing a finished history record marks it as HISTORY · FINISHED
+        fin_lines, _ = viewer.render(self.folder, 72, 36, PAL, now=NOW, record="2026-12-14T10-00-00Z")
+        self.assertIn("HISTORY · FINISHED", "\n".join(fin_lines))
+
+        # Unknown or traversal record names are refused cleanly
+        bad_lines, _ = viewer.render(self.folder, 72, 36, PAL, now=NOW, record="../etc")
+        self.assertIn("No earlier work named", "\n".join(bad_lines))
+
 
 if __name__ == "__main__":
     unittest.main()

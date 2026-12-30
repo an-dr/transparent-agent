@@ -1100,9 +1100,25 @@ def screenshot(workspace, arguments):
     print(describe(progress))
 
 
-def status(workspace, _arguments):
+def status(workspace, arguments):
+    if arguments.record is not None:
+        record_folder(workspace, arguments.record)
+        progress = read_progress(workspace, f"{HISTORY}/{arguments.record}/progress.json")
+        print(describe(progress, record=True))
+        if "doneWhen" in progress:
+            done_when = progress["doneWhen"]
+            items = [done_when] if isinstance(done_when, str) else done_when
+            print("Done when: " + "; ".join(items))
+        for part in progress.get("plan", []):
+            print(f"  [{part['state']}] {part['name']}")
+        for decision in progress.get("decisions", []):
+            print(f"Decided: {decision_text(decision)}")
+        return
     progress = read_progress(workspace)
     print("No work is running." if progress is None else describe(progress))
+    records = record_names(workspace)
+    if records:
+        print(f"Earlier work: {len(records)} record(s) (run `history` to list, `status --record <name>` to read one).")
 
 
 def finish(workspace, arguments):
@@ -1318,7 +1334,8 @@ def parse(arguments):
     command.add_argument("--replace", action="store_true", help="these take the place of all before")
     command = add(screenshot, "add images that confirm the result of the current part", name)
     command.add_argument("path", nargs="+", help="an image inside the workspace")
-    add(status, "print the work in one line")
+    command = add(status, "print the work in one line, or read one earlier record")
+    command.add_argument("--record", metavar="NAME", help="read this earlier work's plan and decisions, as `history` names it")
     add(check, "find what breaks the standard")
     command = add(finish, "mark the work finished and keep it for the user", name)
     command.add_argument("--unfinished", action="store_true", help="give the work up, with parts of the plan not done")
