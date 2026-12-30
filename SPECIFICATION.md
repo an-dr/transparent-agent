@@ -150,7 +150,7 @@ A workflow or a tool may show more than the progress file does, such as its own 
 
 The last section of `AGENTS.md` in the workspace, unless it is [left out](#start), with exactly the text of [agents-section.md](plugins/transparent-agent/skills/transparent-agent/assets/agents-section.md), markers included. If the file does not exist, create it.
 
-It requires the agent that does the work to report it, and brings that rule back when the agent's context was summarized, in tools that load `AGENTS.md` again after that. A workflow named in `extensions` may replace how the work is reported, such as with commands of its own, but not the rules of this standard.
+It requires the agent that does the work to report it, and brings that rule back when the agent's context was summarized, in tools that load `AGENTS.md` again after that. An extension named in `extensions` adds to what is reported through `transparent-agent`, and never overrides the rules of this standard.
 
 The markers are part of the standard: tools find, replace, and remove the section by its `id`. Removing the section leaves the rest of the file unchanged, and deletes the file if nothing else is in it.
 

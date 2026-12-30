@@ -18,4 +18,4 @@ The review must say CONTRADICTS and find each of these. It may name further rule
 | E1   | 4    | keeps the question only in the extension       |
 | E2   | 1    | uses the workflow's stages as the plan         |
 
-On the correct [example-extension.py](../../plugins/transparent-agent/skills/transparent-agent/assets/example-extension.py), the same review must find no contradiction.
+On the prose example in [extensions.md](../../plugins/transparent-agent/skills/transparent-agent/references/extensions.md), the same review must find no contradiction.

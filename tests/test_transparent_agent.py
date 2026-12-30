@@ -348,26 +348,111 @@ class TransparentAgent(unittest.TestCase):
         self.run_script("finish")
         self.assertIn("progress.mine.json shows a current step", self.run_script("check", code=1))
 
-    def test_the_example_extension_keeps_the_rules_at_every_moment(self):
-        spec = importlib.util.spec_from_file_location("example", SCRIPT.parent.parent / "assets/example-extension.py")
-        example = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(example)
-        work = example.PhotoSorter(self.folder, "Tester")
-        moments = (
-            (work.start, "Read the 40 wallpapers (1 of 3)"),
-            (work.sort, "Copy them into colour folders (2 of 3)"),
-            (work.ask, "waiting for you: Where do wallpapers without a main colour go?"),
-            (lambda: work.go_on("Into a folder named mixed"), "Copy them into colour folders (2 of 3)"),
-            (work.review, "Check for doubles (3 of 3)"),
-            (work.finish, "finished at"),
+    def test_schema_validated_extend_supports_patch_data_and_rejects_invalid_updates(self):
+        schema_file = self.folder / "photo-sorter.schema.json"
+        schema_file.write_text(
+            json.dumps({
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "title": "Photo sorter extension",
+                "type": "object",
+                "required": ["title", "items", "stage", "sorted"],
+                "additionalProperties": False,
+                "properties": {
+                    "title": {"const": "Photo sorter"},
+                    "stage": {"enum": ["Look", "Sort", "Review", "Done"]},
+                    "sorted": {"type": "integer", "minimum": 0},
+                    "userRule": {"type": "string", "minLength": 1},
+                    "items": {"type": "array", "minItems": 2},
+                },
+            }),
+            encoding="utf-8",
         )
-        for moment, status in moments:
-            moment()
-            self.assertIn("No problems", self.run_script("check"))
-            self.assertIn(status, self.run_script("status"))
-        self.assertIn("You decided", self.run_script("view", "--once"))
-        self.assertEqual([made["text"] for made in self.read()["decisions"]], ["Copied instead of moved, so the originals stay"])
-        # Without the extension the progress is still whole.
+        self.run_script(
+            "start",
+            "--task", "Sort 40 wallpapers by colour",
+            "--done-when", "Every wallpaper is in the folder of its main colour",
+            "--plan", "Read the 40 wallpapers", "Copy them into colour folders", "Check for doubles",
+        )
+
+        def flow(stage):
+            stages = ["Look", "Sort", "Review"]
+            at = len(stages) if stage == "Done" else stages.index(stage)
+            return {
+                "kind": "flow",
+                "label": "Stages",
+                "steps": [
+                    {"name": name, "state": "done" if i < at else "current" if i == at else "next"}
+                    for i, name in enumerate(stages)
+                ],
+            }
+
+        # Initial write via --data + --schema
+        initial = {
+            "title": "Photo sorter",
+            "stage": "Look",
+            "sorted": 0,
+            "items": [flow("Look"), {"kind": "progress", "label": "Pictures", "done": 0, "total": 40}],
+        }
+        self.run_script("extend", "photo-sorter", "--schema", str(schema_file), "--data", json.dumps(initial))
+        self.assertIn("No problems", self.run_script("check"))
+
+        # Invalid patch (bad enum value and extra field) is refused without modifying disk
+        before = self.extension("photo-sorter").read_text(encoding="utf-8")
+        err = self.run_script(
+            "extend", "photo-sorter", "--schema", str(schema_file),
+            "--patch", json.dumps({"stage": "Bogus", "extra": 1}),
+            code=1,
+        )
+        self.assertIn("does not match its schema", err)
+        self.assertEqual(self.extension("photo-sorter").read_text(encoding="utf-8"), before)
+
+        # Valid patch via --patch-file updates fields and adds userRule
+        patch_file = self.folder / "update.patch.json"
+        patch_file.write_text(
+            json.dumps({
+                "stage": "Sort",
+                "sorted": 31,
+                "userRule": "Into a folder named mixed",
+                "items": [
+                    flow("Sort"),
+                    {"kind": "progress", "label": "Pictures", "done": 31, "total": 40},
+                    {"label": "You decided", "text": "Into a folder named mixed"},
+                ],
+            }),
+            encoding="utf-8",
+        )
+        self.run_script("update", "--next")
+        self.run_script("decide", "Copied instead of moved, so the originals stay")
+        self.run_script("extend", "photo-sorter", "--schema", str(schema_file), "--patch-file", str(patch_file))
+        stored = json.loads(self.extension("photo-sorter").read_text(encoding="utf-8"))
+        self.assertEqual(stored["stage"], "Sort")
+        self.assertEqual(stored["sorted"], 31)
+        self.assertEqual(stored["userRule"], "Into a folder named mixed")
+        self.assertIn("No problems", self.run_script("check"))
+
+        # RFC 7396 null removes an optional field, and finishing with all stages done passes check
+        self.run_script("update", "--next")
+        self.run_script(
+            "extend", "photo-sorter", "--schema", str(schema_file),
+            "--patch", json.dumps({
+                "stage": "Done",
+                "sorted": 40,
+                "userRule": None,
+                "items": [flow("Done"), {"kind": "progress", "label": "Pictures", "done": 40, "total": 40}],
+            }),
+        )
+        stored = json.loads(self.extension("photo-sorter").read_text(encoding="utf-8"))
+        self.assertNotIn("userRule", stored)
+        self.run_script("finish")
+        self.assertIn("No problems", self.run_script("check"))
+
+        # Mutually exclusive flags and missing schema file are refused
+        self.run_script("take-over")
+        self.run_script("extend", "photo-sorter", "--data", "{}", "--patch", "{}", code=1)
+        self.run_script("extend", "photo-sorter", "--schema", "missing.schema.json", "--patch", "{}", code=1)
+
+        # Without the extension the progress is still whole (E1)
+        self.run_script("finish")
         self.extension("photo-sorter").unlink()
         self.progress.write_text(json.dumps({**self.read(), "extensions": []}), encoding="utf-8")
         self.assertIn("No problems", self.run_script("check"))

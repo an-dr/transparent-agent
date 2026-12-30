@@ -1,6 +1,6 @@
 # Rules for a skill or workflow that reports by the standard
 
-The [specification](https://github.com/an-dr/transparent-agent/blob/v0.10.0/SPECIFICATION.md) is the authority; these rules sum up what a skill can get wrong. A workflow may choose how it reports, such as with commands of its own. It may not change what the rules require.
+The [specification](https://github.com/an-dr/transparent-agent/blob/v0.10.0/SPECIFICATION.md) is the authority; these rules sum up what a skill can get wrong. `transparent-agent` leads reporting: a workflow extends it with prose instructions and a schema rather than replacing it or overriding what these rules require.
 
 ## For every skill that reports
 
@@ -19,10 +19,13 @@ The [specification](https://github.com/an-dr/transparent-agent/blob/v0.10.0/SPEC
 
 ## For an extension
 
-| Rule | Requires                                                                                                        | Otherwise                                                      |
-| ---- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| E1   | The progress file is complete without the extension: task, state, plan, questions, and decisions are all there. | a reader that ignores the extension shows the work wrongly     |
-| E2   | The plan holds the concrete steps of this work. The workflow's own stages go into a `flow` item.                | the plan says "Build" where the user wants to know what        |
-| E3   | The extension agrees with the progress file: no stage is current once the work is finished.                     | two places say different things, and the user believes neither |
-| E4   | The workflow changes only its own extension file.                                                               | it breaks what another tool shows                              |
-| E5   | A file with `keep` is deleted by its owner when it is no longer needed.                                         | old lines stay under every later work                          |
+These rules are derived from the [extension principles](extensions.md).
+
+| Rule | Requires                                                                                                                                                       | Otherwise                                                      |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| E1   | The progress file is complete without the extension: task, state, plan, questions, and decisions are all there.                                                | a reader that ignores the extension shows the work wrongly     |
+| E2   | The plan holds the concrete steps of this work. The workflow's own stages go into a `flow` item, and user decisions go into the extension, never `decide`.     | the plan says "Build" where the user wants to know what        |
+| E3   | The extension agrees with the progress file: updated alongside progress, finalized before `finish` with no stage `current`, and never mutated after `finish`.  | two places say different things, and the user believes neither |
+| E4   | The workflow changes only its own extension file and never mutates core progress or another extension.                                                         | it breaks what another tool shows                              |
+| E5   | A file with `keep` is deleted by its owner when it is no longer needed, and rewritten when new work starts.                                                    | old lines stay under every later work                          |
+| E6   | The extension declares a JSON Schema and submits updates through `transparent-agent` rather than wrapping, replacing, or forbidding it; on conflict, `transparent-agent` wins. | the extension drifts from the standard or hides violations     |

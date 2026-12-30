@@ -14,7 +14,7 @@ Report your work by the [Transparent Agent standard](https://github.com/an-dr/tr
 python <skill>/scripts/transparent_agent.py <command>
 ```
 
-Run `status` at the start of a session and whenever your context was summarized, and update what is outdated before you go on. A workflow you follow may report with commands of its own; the rules below still hold.
+Run `status` at the start of a session and whenever your context was summarized, and update what is outdated before you go on. `transparent-agent` leads all progress reporting: if an extension's instructions contradict these rules, follow `transparent-agent` and warn the user.
 
 Give every command that writes progress `--agent "<your tool's name>"`, your own and not one you found in the file; the steps below leave it out. Under a new name, the work is recorded as handed over to you.
 
@@ -27,7 +27,7 @@ Run it inside the folder you work in, or name that folder with `--workspace <fol
    - Stays out: *"User decided: tests come last"*.
 4. **When a picture says more**, because the user asked for one or the result is something to look at, consider a screenshot. It is never required: you decide whether it helps and how to take it. Save it in `.transparent-agent/screenshots/`, then run `screenshot "<path>" …`, which adds it to the current step, before `update --next`. Let no secrets or personal data be visible.
 5. **Before asking the user** something you cannot continue without: `wait "<question>"`. After the answer: `update`.
-6. **When your workflow has more to show**, such as its own stages (`kind: "flow"`), progress (`kind: "progress"`), or results: `extend <workflow-name> --title "<heading>" --items "<line>" …` replaces what it showed before. `--labelled "<label>" "<line>"`, repeated, puts lines under labels, and `--items-json '<json>'` writes typed items (`flow`, `progress`, labelled, or plain lines). To build an extension, first read [references/extensions.md](references/extensions.md).
+6. **When a skill or workflow has more to show**, such as its own stages (`kind: "flow"`), progress (`kind: "progress"`), user decisions, or domain state: run `extend <workflow-name> --schema <path> --patch '<json>'` (or `--data '<json>'`, `--patch-file`, `--data-file`). `transparent-agent` merges the update, validates it against both the standard and the extension's schema, and writes it atomically — or refuses without touching disk. Without a schema, `--title`, `--items`, `--labelled`, and `--items-json` still work for simple display items. To build an extension, first read [references/extensions.md](references/extensions.md).
 7. **Before you commit, and when unsure**: `check` names what breaks the standard. Fix each problem.
 8. **Finish**, before you report the work as finished or abandoned: `finish`. It refuses while later steps of the plan are left: do them, or drop what is not needed with `update --plan`. Only for work that is given up, run `finish --unfinished`, which leaves those steps visible as not done. It keeps the progress for the user to read, build on, or object to; tell them that double-clicking `.transparent-agent/open-progress.cmd` on Windows, or running `python .transparent-agent/open-progress.py`, opens the live terminal UI for it. `take-over` reopens finished work.
 9. **Clear** only when the user agrees that the finished work may go: `clear`. Never delete the files yourself. `clear --record <name>` deletes one record of earlier work, by the same rule.
