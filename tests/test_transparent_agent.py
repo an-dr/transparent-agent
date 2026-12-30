@@ -203,11 +203,18 @@ class TransparentAgent(unittest.TestCase):
     def test_a_record_is_shown_continued_and_deleted(self):
         self.assertIn("no earlier work", self.run_script("history"))
         self.run_script("start", "--task", "First", "--plan", "A", "B")
+        self.run_script("decide", "Chose A first")
         self.run_script("extend", "shown", "--title", "Shown")
         self.run_script("finish", "--unfinished")
         self.run_script("start", "--task", "Second")
         name = self.records()[0].name
         self.assertIn("First", self.run_script("view", "--once", "--record", name))
+        self.assertIn("Earlier work: 1 record(s)", self.run_script("status"))
+        record_status = self.run_script("status", "--record", name)
+        self.assertIn("First", record_status)
+        self.assertIn("[next] A", record_status)
+        self.assertIn("Decided: Chose A first", record_status)
+        self.run_script("status", "--record", "2099-01-01T00-00-00Z", code=1)
         self.assertIn("Earlier work kept: 1", self.run_script("view", "--once"))
         self.assertIn("other work is running", self.run_script("take-over", "--agent", "B", "--record", name, code=1))
         self.run_script("finish")
