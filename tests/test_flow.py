@@ -225,7 +225,7 @@ class Flow(unittest.TestCase):
     def test_the_guide_shows_a_right_file_and_every_field(self):
         guide = (SCRIPT.parent.parent / "references/flows.md").read_text(encoding="utf-8")
         self.definition.write_text(guide.split("```yaml\n")[1].split("```")[0], encoding="utf-8")
-        self.assertIn("Its flows: Album", self.flow())
+        self.assertIn("Its flows: Feature", self.flow())
         schema = json.loads((SCRIPT.parent.parent / "assets/flow.schema.json").read_text(encoding="utf-8"))
         tables = guide.split("## All fields")[1].split("## Several")[0].split("| Field ")[1:]
         for table, fields in zip(tables, (schema, schema["$defs"]["flow"], schema["$defs"]["step"])):
@@ -235,7 +235,7 @@ class Flow(unittest.TestCase):
     def test_the_specification_shows_a_right_file_and_every_field(self):
         section = (ROOT / "SPECIFICATION.md").read_text(encoding="utf-8").split("## Flows")[1].split("\n## ")[0]
         self.definition.write_text(section.split("```yaml\n")[1].split("```")[0], encoding="utf-8")
-        self.assertIn("Its flows: Quick, Careful", self.flow())
+        self.assertIn("Its flows: Feature, Quick", self.flow())
         schema = json.loads((SCRIPT.parent.parent / "assets/flow.schema.json").read_text(encoding="utf-8"))
         tables = section.split("| Field ")[1:4]
         for table, fields in zip(tables, (schema, schema["$defs"]["flow"], schema["$defs"]["step"])):

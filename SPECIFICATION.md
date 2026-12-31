@@ -144,44 +144,50 @@ A workflow or a tool may show more than the progress file does, such as its own 
 A flow is a workflow written as one [YAML](https://yaml.org/spec/1.1/) file: a list of steps, each with an instruction for the agent. A program that runs it shows the agent one step at a time, and lets no approval or check be skipped. The file belongs to the skill or tool whose workflow it is, not to the workspace.
 
 ```yaml
-name: photo-album          # the name of the extension that holds the state
-title: Photo album         # a heading for a person
+name: git-feature          # the name of the extension that holds the state
+title: Feature branch      # a heading for a person
 
 flows:
-  Quick:                   # one flow: its steps, and those the person approves
-    steps: [Make, Review]
-    approve: [Review]
-  Careful:                 # another flow over the same steps
+  Feature:                 # one flow: its steps, and those the person approves
     approve: [Design, Review]
+  Quick:                   # another flow over the same steps
+    steps: [Branch, Code, Review]
+    approve: [Review]
 
 steps:
   - name: Design
-    plan: ["[TBD: The pages of the album, once the pictures are seen.]"]
-    outcome: A list of the pages, with the pictures of each.
-    verify: Every picture is on exactly one page.
+    plan: ["[TBD: The design, once the request and the code are read.]"]
+    outcome: A short design that names the files to change.
+    verify: Every point of the request is covered.
     instruction: |
-      Propose the pages of the album.
-      Use the layout guide for over 50 pictures.
+      Read the code the request touches, then propose the change.
+      Ask what the request leaves open.
 
-  - name: Make
+  - name: Branch
+    plan: [Create the feature branch]
     complete_plan: true
     gate_cmd:
-      - linux: python3 ./checks.py pages-exist
-        macos: python3 ./checks.py pages-exist
-        windows: python ./checks.py pages-exist
-    instruction: Make the pages.
+      - linux: git branch --show-current | grep -q ^feature/
+        macos: git branch --show-current | grep -q ^feature/
+        windows: git branch --show-current | findstr /b feature/
+    instruction: Create a branch named `feature/<topic>` and switch to it.
+
+  - name: Code
+    plan: ["[TBD: The changes, once the design is approved.]"]
+    instruction: Write the code and its tests, and commit.
 
   - name: Review
-    exits: {redo: Make}          # another way out, back to an earlier step
-    instruction: Show the album to the person. Take `redo` when they want changes.
+    gate_cmd: [git diff --quiet HEAD]      # everything is committed
+    exits: {rework: Code}                  # another way out, back to an earlier step
+    instruction: Show the person the diff. Take `rework` when they want changes.
 ```
 
-In `Careful`, the agent goes this way:
+In `Feature`, the agent goes this way:
 
 ```text
-Design ──approved──▶ Make ──gate_cmd passes────▶ Review ──approved──▶ finished
-                      ▲                             │
-                      └────────────redo─────────────┘
+Design ──approved──▶ Branch ──on feature/──▶ Code ──▶ Review ──approved──▶ finished
+                                              ▲          │
+                                              └──rework──┘
 ```
 
 ### Flow file
@@ -237,7 +243,7 @@ The [extension](#extensions) named by `name` shows the steps to any reader as a 
 
 | Field        | Required | Type   | Meaning                                                                                                             |
 | ------------ | -------- | ------ | ------------------------------------------------------------------------------------------------------------------- |
-| `name`       | yes      | string | the flow that runs, such as `Careful`                                                                               |
+| `name`       | yes      | string | the flow that runs, such as `Feature`                                                                               |
 | `step`       | yes      | string | the step the agent is in, or the last one                                                                           |
 | `approval`   | no       | string | the words that approved this step, until the agent leaves it                                                        |
 | `data`       | yes      | object | what the gates printed                                                                                              |

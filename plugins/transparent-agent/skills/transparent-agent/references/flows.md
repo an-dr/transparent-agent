@@ -5,36 +5,42 @@ A flow is a workflow in one YAML file: a list of steps, each with an instruction
 ## Write one
 
 ```yaml
-name: photo-album
-title: Photo album
+name: git-feature
+title: Feature branch
 
 flows:
-  Album:
+  Feature:
     approve: [Design, Review]
 
 steps:
   - name: Design
-    plan: ["[TBD: The pages of the album, once the pictures are seen.]"]
-    outcome: A list of the pages, with the pictures of each.
-    verify: Every picture is on exactly one page.
+    plan: ["[TBD: The design, once the request and the code are read.]"]
+    outcome: A short design that names the files to change.
+    verify: Every point of the request is covered.
     instruction: |
-      Propose the pages of the album.
-      Use the layout guide for over 50 pictures.
+      Read the code the request touches, then propose the change.
+      Ask what the request leaves open.
 
-  - name: Make
+  - name: Branch
+    plan: [Create the feature branch]
     complete_plan: true
     gate_cmd:
-      - linux: python3 ./checks.py pages-exist
-        macos: python3 ./checks.py pages-exist
-        windows: python ./checks.py pages-exist
-    instruction: Make the pages.
+      - linux: git branch --show-current | grep -q ^feature/
+        macos: git branch --show-current | grep -q ^feature/
+        windows: git branch --show-current | findstr /b feature/
+    instruction: Create a branch named `feature/<topic>` and switch to it.
+
+  - name: Code
+    plan: ["[TBD: The changes, once the design is approved.]"]
+    instruction: Write the code and its tests, and commit.
 
   - name: Review
-    exits: {redo: Make}          # another way out, back to an earlier step
-    instruction: Show the album to the person. Take `redo` when they want changes.
+    gate_cmd: [git diff --quiet HEAD]      # everything is committed
+    exits: {rework: Code}                  # another way out, back to an earlier step
+    instruction: Show the person the diff. Take `rework` when they want changes.
 ```
 
-That is a complete flow. The agent goes from step to step in this order. The user approves `Design` and `Review`, and `redo` leads back. Quote a value that starts with `[`, holds `: `, or is a word such as `yes`, `no`, or `on`.
+That is a complete flow. The agent goes from step to step in this order. The user approves `Design` and `Review`, `rework` leads back, and each `gate_cmd` must pass before the agent goes on. Quote a value that starts with `[`, holds `: `, or is a word such as `yes`, `no`, or `on`.
 
 ## Use one
 
@@ -44,7 +50,7 @@ That is a complete flow. The agent goes from step to step in this order. The use
 | `flow <file> start [--flow <name>]` | begins, after `start --plan` began the work                     |
 | `flow <file> go`                    | goes to the next step; after the last one, the flow is finished |
 | `flow <file> go --result "<line>"`  | the same, for a step with an `outcome`: what was produced       |
-| `flow <file> go <exit>`             | takes another exit of the step, such as `redo`                  |
+| `flow <file> go <exit>`             | takes another exit of the step, such as `rework`                  |
 | `flow <file> approve "<words>"`     | records the user's own words that approve the step              |
 | `flow <file> note "<line>"`         | keeps a line for later: a request, a decision, a result         |
 
@@ -59,7 +65,7 @@ All but the first take `--agent`. The YAML is read by the PyYAML that comes with
 
 ## The plan
 
-A flow's steps say in what order work goes. The plan says what this work does in each, in smaller steps, so it is always the longer of the two. A step declares what it adds with `plan`, as `Design` does above.
+A flow's steps say in what order work goes. The plan says what this work does in each, in smaller steps, so it is always the longer of the two. A step declares what it adds with `plan`, as `Design` and `Code` do above.
 
 - `flow start` writes these lines into the plan, in the order of the steps.
 - The agent replaces each `[TBD: ...]` with real steps as soon as it knows them.
@@ -110,12 +116,11 @@ Flows can share steps. Each lists the ones it uses and what the user approves:
 
 ```yaml
 flows:
-  Quick:
-    steps: [Make, Review]
-    approve: [Review]
-  Careful:
-    steps: [Design, Make, Review]
+  Feature:
     approve: [Design, Review]
+  Quick:
+    steps: [Branch, Code, Review]
+    approve: [Review]
 ```
 
 ## Gates
@@ -125,9 +130,9 @@ flows:
 ```yaml
 gate_cmd:
   - cargo test                                  # the same on every system
-  - linux: python3 ./checks.py pages-exist      # or one line for each system
-    macos: python3 ./checks.py pages-exist
-    windows: python ./checks.py pages-exist
+  - linux: python3 ./checks.py has-changelog      # or one line for each system
+    macos: python3 ./checks.py has-changelog
+    windows: python ./checks.py has-changelog
 ```
 
 A command runs in the workspace, by `cmd` on Windows and `sh` elsewhere, for at most 10 minutes. A word that starts with `./` means the file of that name beside the flow file when there is one, and else the workspace's. A script for the example:
@@ -135,10 +140,10 @@ A command runs in the workspace, by `cmd` on Windows and `sh` elsewhere, for at 
 ```python
 import pathlib, sys
 
-if sys.argv[1] != "pages-exist":
+if sys.argv[1] != "has-changelog":
     sys.exit(f"Unknown gate: {sys.argv[1]}")
-if not pathlib.Path("pages").is_dir():
-    sys.exit("There is no folder `pages`; make the pages first.")
+if not pathlib.Path("CHANGELOG.md").is_file():
+    sys.exit("There is no `CHANGELOG.md`; write it first.")
 ```
 
 - What a failing command prints is what the agent reads: say what to do.
