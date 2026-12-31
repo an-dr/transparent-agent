@@ -19,6 +19,18 @@
         "$ref": "#/$defs/item"
       }
     },
+    "controller": {
+      "description": "The script that decides what an event means for this extension.",
+      "type": "object",
+      "required": ["command"],
+      "properties": {
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "keep": {
       "description": "Whether the file outlives the work; then its owner deletes it.",
       "type": "boolean"

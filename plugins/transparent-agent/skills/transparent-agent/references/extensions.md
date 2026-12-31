@@ -13,6 +13,7 @@ Extension (prose + schema) ─▶ transparent-agent (validates & writes) ─▶ 
 - An extension ships **prose instructions** and a **JSON Schema** describing its extension file. It does not need Python code, and it never wraps, replaces, or forbids `transparent-agent`.
 - Whenever a reporting moment happens (a stage changes, a counter advances, a user decision is recorded), the agent submits the extension's schema and a modification request (`--patch` or `--data`) to `transparent_agent.py extend`.
 - `transparent-agent` applies the update, validates the result against **both** the standard (`extension.schema.json`) and the extension's own schema, and writes atomically — or refuses without touching disk.
+- An extension may also ship a **controller**, a script named in its file, that holds a state machine. The agent asks it with `drive <name> <event>`; it answers with a refusal, an extension patch, parts to add to the plan, or a hint, and `transparent-agent` applies the answer through the same validation as `extend`.
 - If an extension instruction contradicts `transparent-agent`'s rules (`R1`–`R10` or `E1`–`E6`), `transparent-agent` wins: the agent refuses the conflicting instruction, follows `transparent-agent`, and warns the user.
 
 ## Principles

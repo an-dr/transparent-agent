@@ -17,8 +17,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 FORMAT = 1
-SPEC_VERSION = "0.10.0"
-SKILL_VERSION = "2.0.0"
+SPEC_VERSION = "0.11.0"
+SKILL_VERSION = "2.1.0"
 STALE_AFTER = timedelta(minutes=30)
 # From this age on, a step that did not change is worth a word.
 SAME_STEP_AFTER = timedelta(minutes=15)
@@ -299,7 +299,14 @@ def extension_problems(name, extension):
         problems.append("`items` must list one-line texts, `{label, text}`, `{kind: 'flow', steps}`, or `{kind: 'progress', done, total}`")
     if not isinstance(extension.get("keep", False), bool):
         problems.append("`keep` must be true or false")
+    if "controller" in extension and not is_controller(extension["controller"]):
+        problems.append("`controller` must be `{command: [program, argument, ...]}`")
     return problems
+
+
+def is_controller(value):
+    command = value.get("command") if isinstance(value, dict) else None
+    return isinstance(command, list) and bool(command) and all(isinstance(part, str) and part for part in command)
 
 
 def extension_file(name):
@@ -1063,6 +1070,78 @@ def extend(workspace, arguments):
     print(path)
 
 
+def write_extension(workspace, name, extension):
+    """Writes an extension that is valid and lists it, after the file exists."""
+    file = extension_file(name)
+    # A kept one may be committed, which is for its owner to decide.
+    if not extension.get("keep", False):
+        exclude_from_git(workspace, file)
+    write_text(inside(workspace, file), json.dumps(extension, ensure_ascii=False, indent=2) + "\n")
+
+
+def run_controller(workspace, extension, event, given, progress):
+    """What the extension's own script answers to an event, as one JSON object."""
+    request = {"event": event, "args": given, "progress": progress, "extension": extension}
+    try:
+        done = subprocess.run(
+            [*extension["controller"]["command"], event],
+            cwd=workspace,
+            input=json.dumps(request),
+            capture_output=True,
+            encoding="utf-8",
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Refused(f"the controller of the extension cannot run: {error}") from error
+    if done.returncode != 0:
+        raise Refused(f"the controller refused to run `{event}`: " + (done.stderr or done.stdout).strip())
+    try:
+        answer = json.loads(done.stdout)
+    except ValueError as error:
+        raise Refused(f"the controller did not answer with JSON: {error}") from error
+    if not isinstance(answer, dict):
+        raise Refused("the controller must answer with one JSON object")
+    return answer
+
+
+def drive(workspace, arguments):
+    """Runs an extension's controller for an event and applies its answer:
+    `refuse` stops with a reason and changes nothing; `extension` is a merge
+    patch of the extension; `plan` lists parts to add to the plan; `say` is for
+    the agent."""
+    progress = running(workspace, arguments)
+    if not is_extension_name(arguments.name):
+        raise Refused("an extension needs a name in lowercase, such as photo-sorter")
+    extension = read_extension(workspace, arguments.name)
+    if extension is None or "controller" not in extension:
+        raise Refused(f"the extension {arguments.name} has no controller; `extend` writes one")
+    given = read_json_object(workspace, arguments.args, None, "--args") if arguments.args is not None else {}
+    answer = run_controller(workspace, extension, arguments.event, given, progress)
+    if answer.get("refuse") is not None:
+        raise Refused(str(answer["refuse"]))
+    if isinstance(answer.get("extension"), dict):
+        extension = merge_patch(extension, answer["extension"])
+        problems = extension_problems(arguments.name, extension)
+        if problems:
+            raise Refused(f"the controller made the extension {arguments.name} " + "; ".join(problems))
+        write_extension(workspace, arguments.name, extension)
+    added = answer.get("plan", [])
+    if not isinstance(added, list) or not all(is_line(name) for name in added):
+        raise Refused("the controller's `plan` must list parts, each in one line")
+    if added:
+        waiting = [part["name"] for part in progress.get("plan", []) if part["state"] != "done"]
+        set_plan(progress, [*waiting, *added])
+        progress["state"] = "working"
+        progress.pop("waitingFor", None)
+        progress["stepSince"] = now_text()
+    if arguments.name not in progress.get("extensions", []):
+        progress["extensions"] = [*progress.get("extensions", []), arguments.name]
+    write_progress(workspace, progress)
+    set_viewer(workspace)
+    if answer.get("say") is not None:
+        print(answer["say"])
+    print(describe(progress))
+
 def decide(workspace, arguments):
     progress = running(workspace, arguments)
     if not arguments.decision and not arguments.replace:
@@ -1329,6 +1408,10 @@ def parse(arguments):
     command.add_argument("--items", nargs="*", metavar="LINE", help="the lines under it")
     command.add_argument("--labelled", nargs=2, action="append", metavar=("LABEL", "LINE"), help="a line under a label; repeat it for more")
     command.add_argument("--items-json", metavar="JSON", help="JSON array of items (plain lines, labelled, flow, or progress)")
+    command = add(drive, "let an extension's controller decide what an event means", name)
+    command.add_argument("name", help="the extension, such as photo-sorter")
+    command.add_argument("event", help="what happened, in the words of the extension")
+    command.add_argument("--args", metavar="JSON", help="a JSON object for the controller")
     command = add(decide, "say what you chose that the person may object to", name)
     command.add_argument("decision", nargs="*")
     command.add_argument("--replace", action="store_true", help="these take the place of all before")
