@@ -28,7 +28,6 @@ NAMED = {
     "wait": ["Which?"],
     "decide": ["Copy"],
     "extend": ["mine", "--title", "Mine"],
-    "drive": ["mine", "go"],
     "screenshot": ["a.png"],
     "take-over": [],
     "finish": [],
@@ -356,40 +355,6 @@ class TransparentAgent(unittest.TestCase):
         self.run_script("finish")
         self.assertIn("progress.mine.json shows a current step", self.run_script("check", code=1))
 
-    def test_a_controller_decides_what_an_event_means_for_its_extension_and_the_plan(self):
-        controller = self.folder / "controller.py"
-        controller.write_text(
-            "import json, sys\n"
-            "request = json.load(sys.stdin)\n"
-            "stage = request['extension'].get('stage', 'design')\n"
-            "if sys.argv[1] == 'approve' and stage != 'design':\n"
-            "    print(json.dumps({'refuse': 'nothing to approve in ' + stage}))\n"
-            "elif sys.argv[1] == 'approve':\n"
-            "    print(json.dumps({'extension': {'stage': 'build'}, 'plan': ['Build the part'], 'say': 'Design approved.'}))\n"
-            "else:\n"
-            "    sys.exit('unknown event')\n",
-            encoding="utf-8",
-        )
-        self.run_script("start", "--task", "Flow", "--plan", "Design")
-        self.run_script("extend", "mine", "--title", "Mine",
-                        "--patch", json.dumps({"controller": {"command": [sys.executable, str(controller)]}}))
-
-        said = self.run_script("drive", "mine", "approve")
-        self.assertIn("Design approved.", said)
-        self.assertEqual(self.states(), {"Design": "current", "Build the part": "next"})
-        extension = json.loads((self.folder / ".transparent-agent/progress.mine.json").read_text(encoding="utf-8"))
-        self.assertEqual(extension["stage"], "build")
-
-        # A refusal changes nothing; so does a controller that fails.
-        self.assertIn("nothing to approve in build", self.run_script("drive", "mine", "approve", code=1))
-        self.assertIn("unknown event", self.run_script("drive", "mine", "other", code=1))
-        self.assertEqual(self.states(), {"Design": "current", "Build the part": "next"})
-
-    def test_drive_needs_an_extension_with_a_controller(self):
-        self.run_script("start", "--task", "Flow")
-        self.run_script("extend", "mine", "--title", "Mine")
-        self.assertIn("no controller", self.run_script("drive", "mine", "go", code=1))
-        self.run_script("extend", "mine", "--patch", '{"controller": {"command": []}}', code=1)
     def test_schema_validated_extend_supports_patch_data_and_rejects_invalid_updates(self):
         schema_file = self.folder / "photo-sorter.schema.json"
         schema_file.write_text(

@@ -6,7 +6,8 @@ The standard and the skill have versions of their own.
 
 ### Added
 
-- `drive <name> <event>` runs the optional `controller` of an extension and applies its answer: a refusal, a patch of the extension, parts to add to the plan, and a hint. The standard (0.11.0) adds the `controller` field.
+- `flow <file>` goes through a workflow that a TOML file defines: steps with an instruction each, forks, approvals, needs, loops over a list, and checks. The agent gets only the instruction of the current step. It needs Python 3.11; every other command still needs 3.9.
+- `finish` refuses while such a flow is not finished, unless the work is given up.
 
 ## [skill-v2.0.0] - 2026-12-29
 
@@ -25,12 +26,6 @@ The standard and the skill have versions of their own.
 - `status`, `check`, and the viewer show for how long a step has been the same.
 - Numbered rules, a guide and an example for extensions, and a review, on request, of whether a skill contradicts the standard.
 - `check` reports missing screenshots, committed earlier work, and an extension with a current step after the work is finished.
-
-## [0.11.0] - 2026-12-31
-
-### Added
-
-- controller in an extension: the script that decides what an event means for it, run only when an agent asks.
 
 ## [0.10.0] - 2026-12-29
 
@@ -95,7 +90,6 @@ The standard and the skill have versions of their own.
 - `tools/watch.py`, which shows an agent's progress in a terminal.
 
 [skill-v2.1.0]: https://github.com/an-dr/transparent-agent/releases/tag/skill-v2.1.0
-[0.11.0]: https://github.com/an-dr/transparent-agent/releases/tag/v0.11.0
 [skill-v2.0.0]: https://github.com/an-dr/transparent-agent/releases/tag/skill-v2.0.0
 [0.10.0]: https://github.com/an-dr/transparent-agent/releases/tag/v0.10.0
 [skill-v1.1.0]: https://github.com/an-dr/transparent-agent/releases/tag/skill-v1.1.0

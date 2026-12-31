@@ -1,6 +1,6 @@
 # Transparent Agent: specification
 
-**Version:** 0.11.0
+**Version:** 0.10.0
 
 The version follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A progress file carries its `format`: 1 for every version before 2.0.0, and the first number of the version from then on. Before 1.0.0 a release may change any part; from 1.0.0 a reader of format 1 understands every file written by a 1.x version.
 
@@ -129,7 +129,6 @@ A workflow or a tool may show more than the progress file does, such as its own 
 | `title`         | yes      | string  | a heading for a person, in one line                                                                      |
 | `items`         | no       | list    | entries that any reader can show under the heading: a plain line, `{label, text}`, a `flow` (`{kind: "flow", label?, steps}`), or a `progress` counter (`{kind: "progress", label?, done, total, text?}`) |
 | `keep`          | no       | boolean | `true` when the file must outlive the work; its owner then deletes it                                    |
-| `controller`    | no       | object  | `{command: [program, argument, ...]}`: the script that decides what an event means for this extension, run by `drive` |
 | any other field | no       | any     | for readers that know this extension                                                                     |
 
 - Only its owner changes an extension. Others leave it as it is, except that whoever clears the work deletes every extension without `keep`, and whoever starts new work moves it to [earlier work](#earlier-work).
@@ -137,7 +136,6 @@ A workflow or a tool may show more than the progress file does, such as its own 
 - Lines with the same `label` belong together, so a reader can show the label once.
 - An extension repeats or replaces nothing in the progress file: a reader that knows no extension must still show the work correctly. In particular, an extension puts its own lifecycle stages in a `flow` item rather than overwriting the progress file's work-specific `plan`.
 - An extension does not say that work is running; only the progress file does. When the work is finished, no `flow` in it has a `current` step: its owner writes the last state before that.
-- A `controller` is the owner's state machine, kept out of the progress file. `drive <name> <event>` runs its command with the event as the last argument and `{event, args, progress, extension}` as JSON on standard input, and applies the one JSON object it prints: `refuse` (a reason; nothing changes), `extension` (a merge patch of the extension), `plan` (parts to add to the end of the plan), and `say` (a line for the agent). A command that fails, runs over 60 seconds, or does not print a JSON object changes nothing. A controller runs only when an agent asks for it with `drive`, and with the rights of whoever runs it, so a reader never runs one.
 - It is not committed, unless its owner needs it to travel with a work branch, such as a state that another machine resumes.
 
 ## Progress viewer
