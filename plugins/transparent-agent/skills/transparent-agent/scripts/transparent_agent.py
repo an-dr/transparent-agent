@@ -1112,6 +1112,11 @@ def wrong_names(definition):
         for name in steps:
             if name not in names:
                 yield f"flow `{flow}` has the unknown step `{name}`"
+        for failed, target in entry.get("post_fail", {}).items():
+            if failed not in steps:
+                yield f"flow `{flow}`: post_fail names `{failed}`, which is none of its steps"
+            if target not in names:
+                yield f"flow `{flow}`: post_fail leads to the unknown step `{target}`"
         for name in entry.get("approve", []):
             if name not in steps:
                 yield f"flow `{flow}` approves `{name}`, which is none of its steps"
@@ -1126,6 +1131,13 @@ def flow_steps(definition, flow):
     return definition["flows"][flow].get("steps", list(definition["by_name"]))
 
 
+def off_path(definition, flow):
+    """The steps of a flow that only a failure leads to."""
+    path = flow_steps(definition, flow)
+    targets = definition["flows"][flow].get("post_fail", {}).values()
+    return [name for name in dict.fromkeys(targets) if name not in path]
+
+
 def flow_state(workspace, definition):
     """The extension of the flow and its state in it, or None before the start."""
     extension = read_extension(workspace, definition["name"]) or {}
@@ -1133,7 +1145,7 @@ def flow_state(workspace, definition):
     if state is None:
         return extension, None
     known = isinstance(state, dict) and state.get("name") in definition["flows"]
-    if not known or state.get("step") not in flow_steps(definition, state["name"]):
+    if not known or state.get("step") not in [*flow_steps(definition, state["name"]), *off_path(definition, state["name"])]:
         raise Refused(
             f"{extension_file(definition['name'])} does not fit this flow file. "
             "Ask the user: repair it, or begin anew with `flow <file> start --replace`"
@@ -1152,7 +1164,7 @@ def running_flow(workspace, arguments):
 
 def flow_exits(definition, state):
     """The named exits of the current step that lead to a step of this flow."""
-    steps = flow_steps(definition, state["name"])
+    steps = [*flow_steps(definition, state["name"]), *off_path(definition, state["name"])]
     exits = definition["by_name"][state["step"]].get("exits", {})
     return {name: target for name, target in exits.items() if target in steps}
 
@@ -1160,6 +1172,8 @@ def flow_exits(definition, state):
 def next_step(definition, state):
     """The step after the current one, or None at the last."""
     steps = flow_steps(definition, state["name"])
+    if state["step"] not in steps:
+        return state["return"]
     return dict(zip(steps, steps[1:])).get(state["step"])
 
 
@@ -1173,7 +1187,7 @@ def own_command(definition, command):
     if isinstance(command, dict):
         system = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
         if system not in command:
-            raise Refused(f"a gate_cmd of the flow has no command for {system}: " + json.dumps(command))
+            raise Refused(f"a verify_cmd of the flow has no command for {system}: " + json.dumps(command))
         command = command[system]
 
     def resolve(match):
@@ -1184,6 +1198,10 @@ def own_command(definition, command):
         return f'"{path}"' if os.name == "nt" else shlex.quote(path)
 
     return re.sub(r"(?<!\S)\./(\S+)", resolve, command)
+
+
+class Failed(Refused):
+    """A command of verify_cmd ran and did not pass."""
 
 
 def run_gates(workspace, definition, state, commands):
@@ -1201,7 +1219,7 @@ def run_gates(workspace, definition, state, commands):
             raise Refused(f"the gate `{line}` cannot run: {error}") from error
         if done.returncode != 0:
             said = (done.stdout + done.stderr).strip()[-2000:]
-            raise Refused(f"the gate `{line}` failed with exit code {done.returncode}: {said}")
+            raise Failed(f"the gate `{line}` failed with exit code {done.returncode}: {said}")
         try:
             answer = json.loads(done.stdout.strip() or "{}")
         except ValueError:
@@ -1213,7 +1231,10 @@ def run_gates(workspace, definition, state, commands):
 
 def flow_item(definition, state):
     """The steps as a person sees them, for any reader of the standard."""
-    steps = flow_steps(definition, state["name"])
+    steps = list(flow_steps(definition, state["name"]))
+    if state["step"] not in steps:
+        # Shown where it happens: before the step it returns to.
+        steps.insert(steps.index(state["return"]), state["step"])
     here = steps.index(state["step"])
     shown = [{"name": name, "state": "done" if place < here else "current" if place == here else "next"} for place, name in enumerate(steps)]
     if "finishedAt" in state:
@@ -1289,6 +1310,32 @@ def command_lines(definition, state, agent):
     return lines
 
 
+def post_fail(definition, state):
+    """Where a failed verification of the current step leads, if anywhere."""
+    return definition["flows"][state["name"]].get("post_fail", {}).get(state["step"])
+
+
+def move(definition, state, target):
+    """To another step, remembering where an off-path one returns to."""
+    path = flow_steps(definition, state["name"])
+    if target in path:
+        state.pop("return", None)
+    elif state["step"] in path:
+        state["return"] = state["step"]
+    state["step"] = target
+    # An approval is for one visit of a step.
+    state.pop("approval", None)
+
+
+def fail(workspace, arguments, definition, progress, extension, state, why):
+    target = post_fail(definition, state)
+    step = state["step"]
+    log_flow(state, arguments, "failed", " ".join(why.split()))
+    move(definition, state, target)
+    write_flow(workspace, definition, progress, extension, state)
+    raise Refused(f"`{step}` failed: {why}\nYou are now in {target}.\n\n" + flow_text(definition, state, progress, arguments.agent))
+
+
 def flow_text(definition, state, progress, agent=None):
     """What the agent reads: the current step alone, where it can go, and the
     part of the plan it is at, which it keeps up to date beside the flow."""
@@ -1301,13 +1348,16 @@ def flow_text(definition, state, progress, agent=None):
     here = definition["by_name"][state["step"]]
     if "outcome" in here:
         lines.append("Outcome, what must exist when this step is done: " + here["outcome"].strip())
-    if "verify" in here:
-        lines.append("Verify before `go`: " + here["verify"].strip())
+    if "verify_agent" in here:
+        lines.append("Verify before `go`: " + here["verify_agent"].strip())
     if awaits_approval(definition, state):
         lines.append("Before `go`: the user approves this step; record their words with `approve`.")
-    if here.get("gate_cmd"):
-        lines.append("`go` runs these gates itself and stops if one fails: " + "; ".join(own_command(definition, command) for command in here["gate_cmd"]))
+    if here.get("verify_cmd"):
+        lines.append("`go` runs these gates itself and stops if one fails: " + "; ".join(own_command(definition, command) for command in here["verify_cmd"]))
     lines.append("Exits: " + "; ".join(exits) + ". Take one before you do anything of a later step.")
+    target = post_fail(definition, state)
+    if target:
+        lines.append(f"A failed verification leads to {target}. When yours fails, run `go --failed \"<why>\"`.")
     if definition["by_name"][state["step"]].get("complete_plan"):
         lines.append("`go` is refused while a part of the plan is [TBD].")
     lines += ["", *plan_text(progress), "", *command_lines(definition, state, agent)]
@@ -1372,7 +1422,7 @@ def flow_start(workspace, arguments):
     if unfinished and not arguments.replace:
         raise Refused("an unfinished flow is here; go on with it, or ask the user before `start --replace`")
     state = {"name": flow, "step": flow_steps(definition, flow)[0], "data": {}, "log": []}
-    state["data"] = run_gates(workspace, definition, state, definition["flows"][flow].get("gate_cmd", []))
+    state["data"] = run_gates(workspace, definition, state, definition["flows"][flow].get("verify_cmd", []))
     if unfinished:
         # Changed to another flow: what was noted still holds, but no approval does.
         state["log"] = [entry for entry in old["log"] if entry["event"] == "note"]
@@ -1395,7 +1445,18 @@ def flow_go(workspace, arguments):
     else:
         if "finishedAt" in state:
             raise Refused(flow_text(definition, state, progress))
-        data = run_gates(workspace, definition, state, definition["by_name"][step].get("gate_cmd", []))
+        if arguments.failed is not None:
+            if not post_fail(definition, state):
+                raise Refused(f"`{step}` has no post_fail step in this flow; take an exit instead")
+            if not is_line(arguments.failed):
+                raise Refused("say in one line why it failed")
+            fail(workspace, arguments, definition, progress, extension, state, arguments.failed)
+        try:
+            data = run_gates(workspace, definition, state, definition["by_name"][step].get("verify_cmd", []))
+        except Failed as failure:
+            if not post_fail(definition, state):
+                raise
+            fail(workspace, arguments, definition, progress, extension, state, str(failure))
         if awaits_approval(definition, state):
             raise Refused(f"the user has not approved `{step}`; show them the result, then record their words with `approve`")
         if definition["by_name"][step].get("complete_plan"):
@@ -1409,13 +1470,12 @@ def flow_go(workspace, arguments):
     if target is not None:
         refuse_no_plan(progress)
     log_flow(state, arguments, "go", target or "finished")
-    # An approval is for one visit of a step.
-    state.pop("approval", None)
     state.pop("finishedAt", None)
     if target is None:
+        state.pop("approval", None)
         state["finishedAt"] = now_text()
     else:
-        state["step"] = target
+        move(definition, state, target)
     write_flow(workspace, definition, progress, extension, state)
     print(flow_text(definition, state, progress, arguments.agent))
 
@@ -1427,7 +1487,7 @@ def flow_approve(workspace, arguments):
     if not is_line(arguments.words):
         raise Refused("give the user's own words, in one line")
     # What the user approves must be complete.
-    run_gates(workspace, definition, state, definition["by_name"][state["step"]].get("gate_cmd", []))
+    run_gates(workspace, definition, state, definition["by_name"][state["step"]].get("verify_cmd", []))
     state["approval"] = arguments.words
     log_flow(state, arguments, "approve", arguments.words)
     if progress["state"] == "waiting":
@@ -1767,6 +1827,7 @@ def parse(arguments):
     action = act(flow_go, "go to the next step, or by another exit")
     action.add_argument("exit", nargs="?", help="the exit to take, as the step names it")
     action.add_argument("--result", metavar="LINE", help="what this step produced; required when it has an outcome")
+    action.add_argument("--failed", metavar="WHY", help="your verification failed: go to the post_fail step")
     action = act(flow_approve, "record that the user approved this step")
     action.add_argument("words", help="the user's own words")
     action = act(flow_note, "write down what must not be lost")

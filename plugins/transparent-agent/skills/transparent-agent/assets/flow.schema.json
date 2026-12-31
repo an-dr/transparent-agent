@@ -54,9 +54,16 @@
           "description": "The steps whose result the user approves.",
           "$ref": "#/$defs/names"
         },
-        "gate_cmd": {
+        "verify_cmd": {
           "description": "Commands that must pass before it starts.",
           "$ref": "#/$defs/commands"
+        },
+        "post_fail": {
+          "description": "Where a failed verification of a step leads. A target that is none of the flow's steps returns to the failed one.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/line"
+          }
         }
       }
     },
@@ -96,14 +103,14 @@
           "type": "string",
           "pattern": "\\S"
         },
-        "verify": {
+        "verify_cmd": {
+          "description": "Commands run before the next step; each must exit with 0.",
+          "$ref": "#/$defs/commands"
+        },
+        "verify_agent": {
           "description": "How the agent confirms the outcome.",
           "type": "string",
           "pattern": "\\S"
-        },
-        "gate_cmd": {
-          "description": "Commands run before the next step; each must exit with 0.",
-          "$ref": "#/$defs/commands"
         }
       }
     },

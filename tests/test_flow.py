@@ -24,7 +24,7 @@ flows:
   Quick:
     steps: [Make, Review]
     approve: [Review]
-    gate_cmd: [BEGAN]
+    verify_cmd: [BEGAN]
   Careful:
     approve: [Design, Review]
 
@@ -32,7 +32,7 @@ steps:
   - name: Design
     instruction: Use the layout guide for over 50 pictures.
   - name: Make
-    gate_cmd: [MADE]
+    verify_cmd: [MADE]
     exits: {rethink: Design}
     instruction: Make the pages.
   - name: Review
@@ -114,8 +114,26 @@ class Flow(unittest.TestCase):
         self.assertIn("step Design", self.flow("go", "rethink"))
         self.assertIn("has not approved", self.flow("go", code=1))
 
+    def test_a_failure_leads_to_its_step_and_an_off_path_one_returns(self):
+        text = FLOW.replace("    approve: [Design, Review]\n", "    steps: [Design, Make, Review]\n    approve: [Design, Review]\n    post_fail: {Make: Mend, Review: Make}\n")
+        text += "  - name: Mend\n    instruction: Mend the pages.\n"
+        self.definition.write_text(text, encoding="utf-8")
+        self.begin()
+        self.flow("approve", "fine")
+        self.flow("go")
+        said = self.flow("go", code=1)
+        self.assertIn("no page was made", said)
+        self.assertIn("step Mend", said)
+        self.assertEqual(self.stages(), {"Design": "done", "Mend": "current", "Make": "next", "Review": "next"})
+        self.assertIn("step Make", self.flow("go"))
+        self.make_pages()
+        self.flow("go")
+        self.assertIn("You are now in Make", self.flow("go", "--failed", "a page is crooked", code=1))
+        self.assertIn("a page is crooked", self.extension()["flow"]["log"][-1]["text"])
+        self.assertIn("step Review", self.flow("go"))
+
     def test_an_outcome_asks_for_a_result_and_a_person_sees_it(self):
-        text = FLOW.replace("- name: Design\n", "- name: Design\n    outcome: A design.\n    verify: Read it again.\n")
+        text = FLOW.replace("- name: Design\n", "- name: Design\n    outcome: A design.\n    verify_agent: Read it again.\n")
         self.definition.write_text(text, encoding="utf-8")
         said = self.begin()
         self.assertIn("A design.", said)

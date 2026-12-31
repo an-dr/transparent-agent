@@ -6,7 +6,7 @@ The standard and the skill have versions of their own.
 
 ### Added
 
-- `flow <file>` goes through a workflow that a YAML file defines: steps with an instruction each, exits that lead back, approvals, and gate commands for each system. Its [schema](plugins/transparent-agent/skills/transparent-agent/assets/flow.schema.json) is the definition. The agent gets only the instruction of the current step. A step's `outcome` makes the agent report what it produced. PyYAML comes with the script, so nothing is installed.
+- `flow <file>` goes through a workflow that a YAML file defines: steps with an instruction each, exits that lead back, approvals, and verification commands for each system. `post_fail` routes a failed step, also to steps off the path. Its [schema](plugins/transparent-agent/skills/transparent-agent/assets/flow.schema.json) is the definition. The agent gets only the instruction of the current step. A step's `outcome` makes the agent report what it produced. PyYAML comes with the script, so nothing is installed.
 - A flow is the route and the plan is that route filled in: a step's `plan` lines are written into the plan when the flow starts, `complete_plan` holds the agent until no part is TBD, and every step prints the plan and the commands to type.
 - `finish` refuses while such a flow is not finished, unless the work is given up.
 

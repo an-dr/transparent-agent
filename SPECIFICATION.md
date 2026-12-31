@@ -149,7 +149,9 @@ title: Feature branch      # a heading for a person
 
 flows:
   Feature:                 # one flow: its steps, and those the person approves
+    steps: [Branch, Draft PR, Implement, Review, Finalize PR, Verify CI]
     approve: [Review]
+    post_fail: {Review: Implement, Verify CI: Rework}
   Quick:                   # another flow over the same steps
     steps: [Branch, Implement, Review]
     approve: [Review]
@@ -157,7 +159,7 @@ flows:
 steps:
   - name: Branch
     plan: [Create the feature branch]
-    gate_cmd:
+    verify_cmd:
       - linux: git branch --show-current | grep -q ^feature/
         macos: git branch --show-current | grep -q ^feature/
         windows: git branch --show-current | findstr /b feature/
@@ -166,7 +168,7 @@ steps:
   - name: Draft PR
     plan: [Open a draft pull request]
     complete_plan: true
-    gate_cmd:
+    verify_cmd:
       - linux: gh pr view --json isDraft --jq .isDraft | grep -q true
         macos: gh pr view --json isDraft --jq .isDraft | grep -q true
         windows: gh pr view --json isDraft --jq .isDraft | findstr true
@@ -175,17 +177,16 @@ steps:
   - name: Implement
     plan: ["[TBD: The changes, once the code is read.]"]
     outcome: The feature and its tests, committed and pushed.
-    verify: The tests you wrote pass.
+    verify_agent: The tests you wrote pass.
     instruction: Write the code and its tests, commit, and push.
 
   - name: Review
-    gate_cmd: [git diff --quiet HEAD]      # everything is committed
-    exits: {rework: Implement}             # another way out, back to an earlier step
-    instruction: Show the person the diff. Take `rework` when they want changes.
+    verify_cmd: [git diff --quiet HEAD]      # everything is committed
+    instruction: Show the person the diff.
 
   - name: Finalize PR
     plan: [Finalize the pull request]
-    gate_cmd:
+    verify_cmd:
       - linux: gh pr view --json isDraft --jq .isDraft | grep -q false
         macos: gh pr view --json isDraft --jq .isDraft | grep -q false
         windows: gh pr view --json isDraft --jq .isDraft | findstr false
@@ -193,18 +194,22 @@ steps:
 
   - name: Verify CI
     plan: [Get CI green]
-    exits: {fix: Implement}
-    gate_cmd: [gh pr checks]               # fails until every check has passed
-    instruction: Wait for CI. Take `fix` when a check fails.
+    verify_cmd: [gh pr checks --watch]       # waits, and fails when a check fails
+    instruction: Wait for CI.
+
+  - name: Rework                           # no flow lists it: only a failure leads here
+    exits: {redesign: Implement}           # another way out of a step
+    instruction: Read what CI reported, fix it, commit, and push.
 ```
 
 In `Feature`, the agent goes this way:
 
 ```text
-Branch ──▶ Draft PR ──▶ Implement ──▶ Review ──approved──▶ Finalize PR ──▶ Verify CI ──gh pr checks passes──▶ finished
-                           ▲            │                                     │
-                           ├───rework───┘                                     │
-                           └───────────────────────fix─────────────────────────┘
+Branch ──▶ Draft PR ──▶ Implement ──▶ Review ──approved──▶ Finalize PR ──▶ Verify CI ──passes──▶ finished
+                           ▲            │                                    │  ▲
+                           └───failed───┘                             failed │  │ go
+                                                                             ▼  │
+                                                                            Rework
 ```
 
 ### Flow file
@@ -226,8 +231,9 @@ In `flows.<name>`, one entry for each flow, and at least one:
 | Field      | Required | Type             | Meaning                                                             |
 | ---------- | -------- | ---------------- | ------------------------------------------------------------------- |
 | `steps`    | no       | list of strings  | names of its steps, in order; every step of the file, when left out |
-| `approve`  | no       | list of strings  | those of its steps whose result the person approves                 |
-| `gate_cmd` | no       | list of commands | commands that must pass before the flow starts                      |
+| `approve`   | no       | list of strings  | those of its steps whose result the person approves                    |
+| `post_fail` | no       | mapping          | a step of the flow, and the step a failed verification of it leads to |
+| `verify_cmd` | no       | list of commands | commands that must pass before the flow starts                      |
 
 In `steps`, one entry for each step, and at least one:
 
@@ -236,9 +242,9 @@ In `steps`, one entry for each step, and at least one:
 | `name`          | yes      | string           | its name, unique in the file, which a person sees          |
 | `instruction`   | yes      | string           | what the agent does in this step                           |
 | `outcome`       | no       | string           | what must exist when the step is done                      |
-| `verify`        | no       | string           | how the agent confirms the outcome                         |
+| `verify_agent`  | no       | string           | how the agent confirms the outcome                         |
 | `exits`         | no       | mapping          | other ways out: the name of each, and the step it leads to |
-| `gate_cmd`      | no       | list of commands | commands that must pass before the agent goes on           |
+| `verify_cmd`      | no       | list of commands | commands that must pass before the agent goes on           |
 | `plan`          | no       | list of strings  | what this step adds to the plan when the flow starts       |
 | `complete_plan` | no       | boolean          | `true` when the agent goes on only with no part left TBD   |
 
@@ -248,9 +254,10 @@ A command is one line, run by every system, or a mapping of `linux`, `windows`, 
 
 - **Going on** leads to the next step in the order of the flow. It is refused while a gate of the step fails, while a step that the person approves has no approval, and while the work waits for the person. Going on from the last step finishes the flow.
 - **A result** is one line in which the agent says what it produced. A step with an `outcome` is not left by going on without one. It is the agent's claim, not proof; the person reads it in the extension.
+- **A failure** is a `verify_cmd` that does not pass when going on, or `go --failed "<why>"` when the agent's own verification does not. With the step in `post_fail`, the flow moves to the step named there; without, going on is only refused. A named step that is none of the flow's `steps` is off the path: going on from it returns to the step that failed, which is verified again. Name a step in `post_fail` only when any failure of it calls for rework.
 - **An exit** leads to the step it names and needs neither approval nor gates, so it is for going back. One whose step the flow does not have is not offered.
 - **An approval** is in the person's own words, and counts for one visit of the step: coming back asks again.
-- **A gate** is a command in `gate_cmd`, run by the program that runs the flow, in the workspace, by `cmd` on Windows and `sh` elsewhere, for at most 10 minutes. It gets the state as JSON on standard input. Exit code 0 passes; any other refuses, with the printed text as the reason. When it prints one JSON object, that is added to `data`. A word that starts with `./` and names a file beside the flow file means that file; any other path is the workspace's.
+- **A gate** is a command in `verify_cmd`, run by the program that runs the flow, in the workspace, by `cmd` on Windows and `sh` elsewhere, for at most 10 minutes. It gets the state as JSON on standard input. Exit code 0 passes; any other refuses, with the printed text as the reason. When it prints one JSON object, that is added to `data`. A word that starts with `./` and names a file beside the flow file means that file; any other path is the workspace's.
 - **The flow is the route, the `plan` is that route filled in.** The flow holds the steps every work goes through, such as "Implement". The `plan` in the progress file says what this work does in each, such as "Draw the status bar". When a flow with `plan` lines starts, they replace the parts of the plan that are not done, and finished parts stay. The agent replaces each `[TBD: ...]` with real steps as soon as it knows them, and cannot leave a step with `complete_plan` while one is left. A flow does not go to another step while the plan has no current part.
 - **The rest of the progress file is untouched**, such as questions and decisions. The work is finished only after the flow, unless it is given up.
 
@@ -262,9 +269,10 @@ The [extension](#extensions) named by `name` shows the steps to any reader as a 
 | ------------ | -------- | ------ | ------------------------------------------------------------------------------------------------------------------- |
 | `name`       | yes      | string | the flow that runs, such as `Feature`                                                                               |
 | `step`       | yes      | string | the step the agent is in, or the last one                                                                           |
+| `return`     | no       | string | the step that an off-path one returns to                                                                            |
 | `approval`   | no       | string | the words that approved this step, until the agent leaves it                                                        |
 | `data`       | yes      | object | what the gates printed                                                                                              |
-| `log`        | yes      | list   | what happened, oldest first: `{at, agent, step, event, text}`, with the `event` `start`, `go`, `result`, `approve`, or `note` |
+| `log`        | yes      | list   | what happened, oldest first: `{at, agent, step, event, text}`, with the `event` `start`, `go`, `failed`, `result`, `approve`, or `note` |
 | `finishedAt` | no       | string | when the flow was finished, in RFC 3339 in UTC                                                                      |
 | `givenUpAt`  | no       | string | when the work was given up with the flow unfinished                                                                 |
 

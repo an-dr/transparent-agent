@@ -10,12 +10,14 @@ title: Feature branch
 
 flows:
   Feature:
+    steps: [Branch, Draft PR, Implement, Review, Finalize PR, Verify CI]
     approve: [Review]
+    post_fail: {Review: Implement, Verify CI: Rework}
 
 steps:
   - name: Branch
     plan: [Create the feature branch]
-    gate_cmd:
+    verify_cmd:
       - linux: git branch --show-current | grep -q ^feature/
         macos: git branch --show-current | grep -q ^feature/
         windows: git branch --show-current | findstr /b feature/
@@ -24,7 +26,7 @@ steps:
   - name: Draft PR
     plan: [Open a draft pull request]
     complete_plan: true
-    gate_cmd:
+    verify_cmd:
       - linux: gh pr view --json isDraft --jq .isDraft | grep -q true
         macos: gh pr view --json isDraft --jq .isDraft | grep -q true
         windows: gh pr view --json isDraft --jq .isDraft | findstr true
@@ -33,17 +35,16 @@ steps:
   - name: Implement
     plan: ["[TBD: The changes, once the code is read.]"]
     outcome: The feature and its tests, committed and pushed.
-    verify: The tests you wrote pass.
+    verify_agent: The tests you wrote pass.
     instruction: Write the code and its tests, commit, and push.
 
   - name: Review
-    gate_cmd: [git diff --quiet HEAD]      # everything is committed
-    exits: {rework: Implement}             # another way out, back to an earlier step
-    instruction: Show the person the diff. Take `rework` when they want changes.
+    verify_cmd: [git diff --quiet HEAD]      # everything is committed
+    instruction: Show the person the diff.
 
   - name: Finalize PR
     plan: [Finalize the pull request]
-    gate_cmd:
+    verify_cmd:
       - linux: gh pr view --json isDraft --jq .isDraft | grep -q false
         macos: gh pr view --json isDraft --jq .isDraft | grep -q false
         windows: gh pr view --json isDraft --jq .isDraft | findstr false
@@ -51,12 +52,15 @@ steps:
 
   - name: Verify CI
     plan: [Get CI green]
-    exits: {fix: Implement}
-    gate_cmd: [gh pr checks]               # fails until every check has passed
-    instruction: Wait for CI. Take `fix` when a check fails.
+    verify_cmd: [gh pr checks --watch]       # waits, and fails when a check fails
+    instruction: Wait for CI.
+
+  - name: Rework                           # no flow lists it: only a failure leads here
+    exits: {redesign: Implement}           # another way out of a step
+    instruction: Read what CI reported, fix it, commit, and push.
 ```
 
-That is a complete flow. The agent goes from step to step in this order. The user approves `Review`, `rework` leads back, and each `gate_cmd` must pass before the agent goes on. Quote a value that starts with `[`, holds `: `, or is a word such as `yes`, `no`, or `on`.
+That is a complete flow. The agent goes from step to step in this order. The user approves `Review`, and each `verify_cmd` must pass before the agent goes on. A failed `Review` goes back to `Implement`; a failed CI leads to `Rework`, which is not on the path and returns to `Verify CI`. Quote a value that starts with `[`, holds `: `, or is a word such as `yes`, `no`, or `on`.
 
 ## Use one
 
@@ -66,7 +70,8 @@ That is a complete flow. The agent goes from step to step in this order. The use
 | `flow <file> start [--flow <name>]` | begins, after `start --plan` began the work                     |
 | `flow <file> go`                    | goes to the next step; after the last one, the flow is finished |
 | `flow <file> go --result "<line>"`  | the same, for a step with an `outcome`: what was produced       |
-| `flow <file> go <exit>`             | takes another exit of the step, such as `rework`                  |
+| `flow <file> go --failed "<why>"`   | your verification failed: go to the `post_fail` step          |
+| `flow <file> go <exit>`             | takes another exit of the step, such as `redesign`                  |
 | `flow <file> approve "<words>"`     | records the user's own words that approve the step              |
 | `flow <file> note "<line>"`         | keeps a line for later: a request, a decision, a result         |
 
@@ -111,7 +116,8 @@ In `flows.<name>`, one entry for each flow:
 | ---------- | -------- | -------------------------------------------------------- |
 | `steps`    | no       | its steps, in order; all steps of the file when left out |
 | `approve`  | no       | the steps the user approves                              |
-| `gate_cmd` | no       | commands that must pass before the flow starts           |
+| `post_fail` | no     | where a failed verification of a step leads: `{<step>: <step>}` |
+| `verify_cmd` | no       | commands that must pass before the flow starts           |
 
 In `steps`, one entry for each step:
 
@@ -120,9 +126,9 @@ In `steps`, one entry for each step:
 | `name`          | yes      | its name, which a person sees                                                      |
 | `instruction`   | yes      | what the agent does, and which skill it uses when                                  |
 | `outcome`       | no       | what must exist when the step is done; `go` then needs `--result`                  |
-| `verify`        | no       | how the agent confirms the outcome                                                 |
+| `verify_agent`  | no       | how the agent confirms the outcome                                                 |
 | `exits`         | no       | other ways out: `{<exit>: <step>}`; one to a step the flow does not have is left out |
-| `gate_cmd`      | no       | commands that must pass before `go`                                                |
+| `verify_cmd`      | no       | commands that must pass before `go`                                                |
 | `plan`          | no       | lines this step adds to the plan when the flow starts                              |
 | `complete_plan` | no       | `true` when `go` waits until no part of the plan is TBD                            |
 
@@ -141,10 +147,10 @@ flows:
 
 ## Gates
 
-`outcome` and `verify` are prose, which the agent judges. A gate is what a program can prove: `gate_cmd` lists commands that are run for the agent, which goes on only when each exits with 0.
+`outcome` and `verify_agent` are prose, which the agent judges. A gate is what a program can prove: `verify_cmd` lists commands that are run for the agent, which goes on only when each exits with 0.
 
 ```yaml
-gate_cmd:
+verify_cmd:
   - cargo test                                  # the same on every system
   - linux: python3 ./checks.py has-changelog      # or one line for each system
     macos: python3 ./checks.py has-changelog
