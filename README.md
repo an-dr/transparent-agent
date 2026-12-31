@@ -16,7 +16,7 @@ It works in any folder — a code repository or a plain directory — and with a
 - **Accountable decisions and handovers** — Every write carries the running tool's name (`--agent`), and `decisions` records only choices and assumptions the agent made without you — never buried under your own answers.
 - **Readable history across sessions** — Finished, stale, and replaced tasks move to `.transparent-agent/history/` instead of being overwritten, so people and future agents can inspect past plans and decisions (`history`, `status --record <name>`) or resume them (`take-over --record <name>`).
 - **Schema-validated extensions** — Any workflow skill can add its own stages, counters, or structured state by shipping a JSON Schema and submitting updates through `transparent-agent` — no custom reporting scripts required.
-- **Workflows as data** — A skill can define its workflow in [one TOML file](plugins/transparent-agent/skills/transparent-agent/references/flows.md): steps with instructions, forks, approvals, loops, and checks. The agent gets one step at a time and cannot skip what it must do.
+- **Workflows as data** — A skill can define its workflow in [one TOML file](plugins/transparent-agent/skills/transparent-agent/references/flows.md): steps with instructions, approvals, and checks. The agent gets one step at a time and cannot skip an approval.
 
 ## What is recorded
 
@@ -60,7 +60,7 @@ You need Python 3.9 or later and an AI agent that loads skills. Workflows [writt
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | teach an agent the standard                   | [plugins/transparent-agent/](plugins/transparent-agent/plugin.json), an [Agent Plugins](https://agent-plugins.org/) package with the skill and script                                |
 | show progress in your application             | [what a reader does](SPECIFICATION.md#what-a-reader-does), with [open-progress.py](plugins/transparent-agent/skills/transparent-agent/assets/open-progress.py) as a reference reader |
-| validate files you read or write              | JSON Schemas for [the progress file](schema/progress.schema.json) and [an extension](schema/extension.schema.json)                                                                   |
+| validate files you read or write              | JSON Schemas for [the progress file](schema/progress.schema.json), [an extension](schema/extension.schema.json), and [a flow](plugins/transparent-agent/skills/transparent-agent/assets/flow.schema.json)                                                                   |
 | extend it from another skill or workflow      | [extension principles and guide](plugins/transparent-agent/skills/transparent-agent/references/extensions.md), with a prose example and schema                                       |
 | check whether a skill contradicts the standard | ask your agent *"does this skill contradict transparent-agent?"* — it follows [review-skill.md](plugins/transparent-agent/skills/transparent-agent/references/review-skill.md)      |
 | look up every rule and field                  | [SPECIFICATION.md](SPECIFICATION.md)                                                                                                                                                 |
