@@ -215,7 +215,7 @@ In `[[step]]`, one for each step, and at least one:
 - **An exit** leads to the step it names and needs neither approval nor checks, so it is for going back. One whose step the flow does not have is not offered.
 - **An approval** is in the person's own words, and counts for one visit of the step: coming back asks again.
 - **A check** is a name. `script` gets it as its only argument, runs in the workspace, and gets the state as JSON on standard input. Exit code 0 passes; any other refuses, with the printed text as the reason. A check that passes may print a JSON object, which is added to `data`.
-- **The flow is not the plan.** The progress file still holds the concrete parts of this work and what waits for the person. It is finished only after the flow, unless the work is given up.
+- **A flow adds to the progress file and replaces nothing in it.** The `plan` there holds the concrete parts of this work, such as "Draw the status bar", and the flow only the steps every work goes through, such as "Implement". A flow does not start or go to another step while the plan has no current part. It is finished only after the flow, unless the work is given up.
 
 ### State of a flow
 

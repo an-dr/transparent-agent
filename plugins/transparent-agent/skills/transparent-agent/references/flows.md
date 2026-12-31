@@ -32,7 +32,7 @@ That is a complete flow. The agent goes from step to step in this order. The use
 | Command                             | What it does                                                    |
 | ----------------------------------- | --------------------------------------------------------------- |
 | `flow <file>`                       | shows the current step and all notes, also after a lost context |
-| `flow <file> start [--flow <name>]` | begins, after `start` began the work                            |
+| `flow <file> start [--flow <name>]` | begins, after `start --plan` began the work                     |
 | `flow <file> go`                    | goes to the next step; after the last one, the flow is finished |
 | `flow <file> go <exit>`             | takes another exit of the step, such as `redo`                  |
 | `flow <file> approve "<words>"`     | records the user's own words that approve the step              |
@@ -43,7 +43,7 @@ All but the first take `--agent`. `flow` needs Python 3.11 or later, which reads
 - **`go` is refused** while the step waits for an approval, a check fails, or the work waits for the user.
 - **A named exit needs neither approval nor checks**, so use one to go back, never to go on.
 - **An approval counts once.** Whoever comes back to the step asks again.
-- **The plan stays in the [progress file](rules.md)**, with the concrete steps of this work, and so do questions (`wait`) and the agent's own choices (`decide`). The flow holds only its own steps.
+- **A flow comes on top of the plan.** The [progress file](rules.md) holds the concrete steps of this work, such as "Draw the status bar", and also questions (`wait`) and the agent's own choices (`decide`). The flow holds only its own steps. `flow start` and `go` are refused while the plan has no current part.
 - `finish` refuses while the flow is unfinished. Work that is given up ends with `finish --unfinished`.
 - `start --flow <other> --replace` changes to another flow, once the user agrees. It begins at the first step and keeps the notes.
 

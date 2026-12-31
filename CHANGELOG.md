@@ -7,6 +7,7 @@ The standard and the skill have versions of their own.
 ### Added
 
 - `flow <file>` goes through a workflow that a TOML file defines: steps with an instruction each, exits that lead back, approvals, and checks. Its [schema](plugins/transparent-agent/skills/transparent-agent/assets/flow.schema.json) is the definition. The agent gets only the instruction of the current step. It needs Python 3.11; every other command still needs 3.9.
+- A flow never takes the place of the plan: it does not start or go on while the plan has no current part.
 - `finish` refuses while such a flow is not finished, unless the work is given up.
 
 ## [skill-v2.0.0] - 2026-12-29

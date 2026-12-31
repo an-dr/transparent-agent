@@ -78,7 +78,7 @@ class Flow(unittest.TestCase):
         return self.run_script("flow", str(self.definition), *arguments, *(["--agent", "Tester"] if arguments else []), code=code)
 
     def begin(self, flow="Careful"):
-        self.run_script("start", "--task", "Album", "--agent", "Tester")
+        self.run_script("start", "--task", "Album", "--plan", "Sort pictures", "Print", "--agent", "Tester")
         return self.flow("start", "--flow", flow)
 
     def extension(self):
@@ -118,6 +118,20 @@ class Flow(unittest.TestCase):
         self.assertIn("step Design", self.flow("go", "rethink"))
         self.assertIn("has not approved", self.flow("go", code=1))
 
+    def test_a_flow_adds_to_the_plan_and_never_replaces_it(self):
+        self.run_script("start", "--task", "Album", "--agent", "Tester")
+        self.assertIn("the plan has no current part", self.flow("start", "--flow", "Quick", code=1))
+        self.run_script("update", "--plan", "Sort pictures", "Print", "--agent", "Tester")
+        self.assertIn("Plan: 1 of 2, Sort pictures", self.flow("start", "--flow", "Quick"))
+        self.make_pages()
+        self.run_script("update", "--next", "--agent", "Tester")
+        self.run_script("update", "--next", "--agent", "Tester")
+        self.assertIn("the plan has no current part", self.flow("go", code=1))
+        self.run_script("update", "--plan", "Show it", "--agent", "Tester")
+        self.assertIn("Plan: 3 of 3, Show it", self.flow("go"))
+        plan = json.loads((self.folder / ".transparent-agent/progress.json").read_text(encoding="utf-8"))["plan"]
+        self.assertEqual([part["name"] for part in plan], ["Sort pictures", "Print", "Show it"])
+
     def test_a_flow_has_only_its_own_steps_and_exits(self):
         said = self.begin("Quick")
         self.assertIn("step Make", said)
@@ -141,6 +155,7 @@ class Flow(unittest.TestCase):
     def test_the_work_ends_after_its_flow_and_can_be_reopened(self):
         self.begin("Quick")
         self.make_pages()
+        self.run_script("update", "--next", "--agent", "Tester")
         self.assertIn("flow of album is not finished", self.run_script("finish", "--agent", "Tester", code=1))
         self.flow("go")
         self.flow("approve", "nice")
@@ -148,6 +163,9 @@ class Flow(unittest.TestCase):
         self.run_script("finish", "--agent", "Tester")
         self.assertIn("take-over", self.flow("go", "redo", code=1))
         self.run_script("take-over", "--agent", "Tester")
+        # Reopened work says what it does next, as any other.
+        self.assertIn("the plan has no current part", self.flow("go", "redo", code=1))
+        self.run_script("update", "--plan", "Print again", "--agent", "Tester")
         self.assertIn("step Make", self.flow("go", "redo"))
         self.assertNotIn("finishedAt", self.extension()["flow"])
 
@@ -159,7 +177,7 @@ class Flow(unittest.TestCase):
         self.assertIn("No problems", self.run_script("check"))
 
     def test_a_wrong_file_is_refused_before_the_work_starts(self):
-        self.run_script("start", "--task", "Album", "--agent", "Tester")
+        self.run_script("start", "--task", "Album", "--plan", "Sort pictures", "Print", "--agent", "Tester")
         for right, wrong, said in (
             ('steps = ["Make", "Review"]', 'steps = ["Mkae"]', "unknown step `Mkae`"),
             ('approve = ["Review"]', 'approve = ["Design"]', "none of its steps"),

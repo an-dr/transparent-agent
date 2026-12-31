@@ -1192,8 +1192,19 @@ def flow_item(definition, state):
     return {"kind": "flow", "label": state["name"], "steps": shown}
 
 
-def flow_text(definition, state):
-    """What the agent reads: the current step alone, and where it can go."""
+def refuse_no_plan(progress):
+    """A flow comes on top of the plan: a person must see what is done in this
+    work, not only the steps that every work goes through."""
+    if not any(part["state"] == "current" for part in progress.get("plan", [])):
+        raise Refused(
+            "the plan has no current part, so the user sees only the steps of the flow. Say what this work does next with "
+            "`update --plan \"<step>\" ...`, in steps of its own rather than the flow's; write what is not decided yet as `[TBD: ...]`"
+        )
+
+
+def flow_text(definition, state, progress):
+    """What the agent reads: the current step alone, where it can go, and the
+    part of the plan it is at, which it keeps up to date beside the flow."""
     exits = [f"`go {name}` -> {target}" for name, target in flow_exits(definition, state).items()]
     if "finishedAt" in state:
         return f"{definition['title']}, {state['name']}: finished. " + ("To reopen it: " + "; ".join(exits) if exits else "")
@@ -1205,7 +1216,11 @@ def flow_text(definition, state):
     checks = definition["steps"][state["step"]].get("check")
     if checks:
         lines.append("`go` checks: " + ", ".join(checks))
-    return "\n".join([*lines, "Exits: " + "; ".join(exits)])
+    lines.append("Exits: " + "; ".join(exits) + ". Take one before you do anything of a later step.")
+    plan = (progress or {}).get("plan", [])
+    current = [f"{number} of {len(plan)}, {part['name']}" for number, part in enumerate(plan, 1) if part["state"] == "current"]
+    lines.append(f"Plan: {current[0] if current else 'no current part'}. Keep it up to date with `update --next` and `update --plan`.")
+    return "\n".join(lines)
 
 
 def log_flow(state, arguments, event, text):
@@ -1238,7 +1253,7 @@ def flow_show(workspace, arguments):
     if state is None:
         print(f"The flow file is fine, and no flow has started here. Its flows: {', '.join(definition['flows'])}.")
         return
-    print(flow_text(definition, state))
+    print(flow_text(definition, state, read_progress(workspace)))
     notes = [entry for entry in state["log"] if entry["event"] in ("note", "approve")]
     if notes:
         print("\nNotes:")
@@ -1253,6 +1268,7 @@ def flow_start(workspace, arguments):
     flow = arguments.flow or (names[0] if len(names) == 1 else None)
     if flow not in names:
         raise Refused(f"say which flow with --flow: {', '.join(names)}")
+    refuse_no_plan(progress)
     extension, old = {}, None
     try:
         extension, old = flow_state(workspace, definition)
@@ -1269,7 +1285,7 @@ def flow_start(workspace, arguments):
         state["log"] = [entry for entry in old["log"] if entry["event"] == "note"]
     log_flow(state, arguments, "start", flow)
     write_flow(workspace, definition, progress, extension, state)
-    print(flow_text(definition, state))
+    print(flow_text(definition, state, progress))
 
 
 def flow_go(workspace, arguments):
@@ -1284,12 +1300,14 @@ def flow_go(workspace, arguments):
         target = exits[arguments.exit]
     else:
         if "finishedAt" in state:
-            raise Refused(flow_text(definition, state))
+            raise Refused(flow_text(definition, state, progress))
         data = run_checks(workspace, definition, state, definition["steps"][step].get("check", []))
         if awaits_approval(definition, state):
             raise Refused(f"the user has not approved `{step}`; show them the result, then record their words with `approve`")
         state["data"] = data
         target = next_step(definition, state)
+    if target is not None:
+        refuse_no_plan(progress)
     log_flow(state, arguments, "go", target or "finished")
     # An approval is for one visit of a step.
     state.pop("approval", None)
@@ -1299,7 +1317,7 @@ def flow_go(workspace, arguments):
     else:
         state["step"] = target
     write_flow(workspace, definition, progress, extension, state)
-    print(flow_text(definition, state))
+    print(flow_text(definition, state, progress))
 
 
 def flow_approve(workspace, arguments):
