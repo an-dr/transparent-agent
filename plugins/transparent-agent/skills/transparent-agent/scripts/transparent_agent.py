@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 FORMAT = 1
-SPEC_VERSION = "0.10.0"
+SPEC_VERSION = "0.11.0"
 SKILL_VERSION = "2.1.0"
 STALE_AFTER = timedelta(minutes=30)
 # From this age on, a step that did not change is worth a word.

@@ -1,6 +1,6 @@
 # Transparent Agent: specification
 
-**Version:** 0.10.0
+**Version:** 0.11.0
 
 The version follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A progress file carries its `format`: 1 for every version before 2.0.0, and the first number of the version from then on. Before 1.0.0 a release may change any part; from 1.0.0 a reader of format 1 understands every file written by a 1.x version.
 
@@ -12,6 +12,7 @@ Work happens in a **workspace**: the folder the work is about. It may be a code 
 | [Progress viewer](#progress-viewer)     | the progress file, for a person in a terminal UI                             | as long as the progress file                         |
 | [Earlier work](#earlier-work)           | the work that newer work took the place of                                   | until the person agrees to remove it                 |
 | [Extensions](#extensions)               | what a workflow or a tool adds to it                                         | while the work runs, or as long as their owner needs |
+| [Flows](#flows)                         | the steps of a workflow, and what the agent does in each                     | in the skill or tool whose workflow it is            |
 | [Temporary section](#temporary-section) | to any agent that opens the folder: work is running, and what to do about it | only while the work runs                             |
 
 The progress file alone decides whether work is running: it is, unless `state` is `finished`. Everything in `.transparent-agent/` is about work in progress, so none of it belongs in a main branch: whoever committed an extension to a work branch takes it out before the branch is merged. The temporary section is there because agents load `AGENTS.md` by themselves and would not look for a progress file; a section left behind by mistake does not mean that work is running.
@@ -75,22 +76,22 @@ All text in the file was written by an agent. Show it as plain text, and never r
 
 `.transparent-agent/progress.json` in the workspace: one JSON object in UTF-8. Its formal definition is [progress.schema.json](schema/progress.schema.json), a JSON Schema (draft 2020-12); the table says what each field means.
 
-| Field        | Required | Type            | Meaning                                                                                                        |
-| ------------ | -------- | --------------- | -------------------------------------------------------------------------------------------------------------- |
-| `format`     | yes      | integer         | number of the format, `1`                                                                                      |
-| `task`       | yes      | string          | the work in one line                                                                                           |
-| `doneWhen`   | no       | string or list  | what will be true when the work is finished: one line, or a list of conditions, one line each                  |
-| `state`      | yes      | string          | `working`, `waiting` when the agent cannot continue without a person, or `finished`                            |
-| `updatedAt`  | yes      | string          | when the file was last written, RFC 3339 in UTC                                                                |
-| `startedAt`  | no       | string          | when the work began, RFC 3339 in UTC                                                                           |
-| `finishedAt` | no       | string          | when the work was finished, RFC 3339 in UTC; only in finished work                                             |
-| `agent`      | no       | string          | the tool doing the work, as its users know it; the one that wrote last                                                                  |
+| Field        | Required | Type            | Meaning                                                                                                                                                                                                                                                                                                         |
+| ------------ | -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format`     | yes      | integer         | number of the format, `1`                                                                                                                                                                                                                                                                                       |
+| `task`       | yes      | string          | the work in one line                                                                                                                                                                                                                                                                                            |
+| `doneWhen`   | no       | string or list  | what will be true when the work is finished: one line, or a list of conditions, one line each                                                                                                                                                                                                                   |
+| `state`      | yes      | string          | `working`, `waiting` when the agent cannot continue without a person, or `finished`                                                                                                                                                                                                                             |
+| `updatedAt`  | yes      | string          | when the file was last written, RFC 3339 in UTC                                                                                                                                                                                                                                                                 |
+| `startedAt`  | no       | string          | when the work began, RFC 3339 in UTC                                                                                                                                                                                                                                                                            |
+| `finishedAt` | no       | string          | when the work was finished, RFC 3339 in UTC; only in finished work                                                                                                                                                                                                                                              |
+| `agent`      | no       | string          | the tool doing the work, as its users know it; the one that wrote last                                                                                                                                                                                                                                          |
 | `plan`       | no       | list of objects | the concrete, work-specific steps in order, each with a `name`, a `state` (`done`, `current` for at most one, or `next`), and an optional short `status` (1–3 words, cleared when `done`); may be omitted or small early on and extended once the work is designed; a part may list [screenshots](#screenshots) |
-| `step`       | no       | string          | what is happening now, in one line                                                                             |
-| `stepSince`  | no       | string          | when the current step last changed, RFC 3339 in UTC: see below                                                 |
-| `waitingFor` | no       | list of strings | what the person must answer or do; filled only, and always, when waiting                                       |
-| `decisions`  | no       | list            | choices and unchecked assumptions the agent made without the person, who may object to them, oldest first: see below                                  |
-| `extensions` | no       | list of strings | names of the [extensions](#extensions) to read, in the order to show them                                      |
+| `step`       | no       | string          | what is happening now, in one line                                                                                                                                                                                                                                                                              |
+| `stepSince`  | no       | string          | when the current step last changed, RFC 3339 in UTC: see below                                                                                                                                                                                                                                                  |
+| `waitingFor` | no       | list of strings | what the person must answer or do; filled only, and always, when waiting                                                                                                                                                                                                                                        |
+| `decisions`  | no       | list            | choices and unchecked assumptions the agent made without the person, who may object to them, oldest first: see below                                                                                                                                                                                            |
+| `extensions` | no       | list of strings | names of the [extensions](#extensions) to read, in the order to show them                                                                                                                                                                                                                                       |
 
 Each decision is an object with `text`, the choice in one line, `at`, when it was made in RFC 3339 in UTC, and `agent`, who made it, as in the `agent` field. Only `text` is required. A decision may also be a plain line, as files of version 0.9.0 have it.
 
@@ -124,12 +125,12 @@ A part of the plan may carry `screenshots`: a list of images that confirm its re
 
 A workflow or a tool may show more than the progress file does, such as its own name, stages, results, or the path of a page with more, or keep its own state beside it. It writes that to `.transparent-agent/progress.<name>.json` and adds the name to `extensions` in the progress file. The name is its own, in lowercase letters, digits, and hyphens, such as `photo-sorter`. The file is one JSON object in UTF-8; its formal definition is [extension.schema.json](schema/extension.schema.json).
 
-| Field           | Required | Type    | Meaning                                                                                                  |
-| --------------- | -------- | ------- | -------------------------------------------------------------------------------------------------------- |
-| `title`         | yes      | string  | a heading for a person, in one line                                                                      |
+| Field           | Required | Type    | Meaning                                                                                                                                                                                                   |
+| --------------- | -------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`         | yes      | string  | a heading for a person, in one line                                                                                                                                                                       |
 | `items`         | no       | list    | entries that any reader can show under the heading: a plain line, `{label, text}`, a `flow` (`{kind: "flow", label?, steps}`), or a `progress` counter (`{kind: "progress", label?, done, total, text?}`) |
-| `keep`          | no       | boolean | `true` when the file must outlive the work; its owner then deletes it                                    |
-| any other field | no       | any     | for readers that know this extension                                                                     |
+| `keep`          | no       | boolean | `true` when the file must outlive the work; its owner then deletes it                                                                                                                                     |
+| any other field | no       | any     | for readers that know this extension                                                                                                                                                                      |
 
 - Only its owner changes an extension. Others leave it as it is, except that whoever clears the work deletes every extension without `keep`, and whoever starts new work moves it to [earlier work](#earlier-work).
 - Write the file before its name goes into the list. Whoever rewrites the progress file keeps the names it does not know, and whoever starts new work lists the extensions that were kept.
@@ -137,6 +138,102 @@ A workflow or a tool may show more than the progress file does, such as its own 
 - An extension repeats or replaces nothing in the progress file: a reader that knows no extension must still show the work correctly. In particular, an extension puts its own lifecycle stages in a `flow` item rather than overwriting the progress file's work-specific `plan`.
 - An extension does not say that work is running; only the progress file does. When the work is finished, no `flow` in it has a `current` step: its owner writes the last state before that.
 - It is not committed, unless its owner needs it to travel with a work branch, such as a state that another machine resumes.
+
+## Flows
+
+A flow is a workflow written as one [TOML](https://toml.io/en/v1.0.0) file: a list of steps, each with an instruction for the agent. A program that runs it shows the agent one step at a time, and lets no approval or check be skipped. The file belongs to the skill or tool whose workflow it is, not to the workspace.
+
+```toml
+name = "photo-album"                  # the name of the extension that holds the state
+title = "Photo album"                 # a heading for a person
+script = "checks.py"                  # runs the checks below
+
+[flows.Quick]                         # one flow: its steps, and those the person approves
+steps = ["Make", "Review"]
+approve = ["Review"]
+
+[flows.Careful]                       # another flow over the same steps
+steps = ["Design", "Make", "Review"]
+approve = ["Design", "Review"]
+
+[[step]]
+name = "Design"
+instruction = "Propose the pages of the album. Use the layout guide for over 50 pictures."
+
+[[step]]
+name = "Make"
+check = ["pages-exist"]               # must pass before the next step
+instruction = "Make the pages."
+
+[[step]]
+name = "Review"
+exits = {redo = "Make"}               # another way out, back to an earlier step
+instruction = "Show the album to the person. Take `redo` when they want changes."
+```
+
+In `Careful`, the agent goes this way:
+
+```text
+Design ──approved──▶ Make ──pages-exist passes──▶ Review ──approved──▶ finished
+                      ▲                             │
+                      └────────────redo─────────────┘
+```
+
+### Flow file
+
+Its formal definition is [flow.schema.json](plugins/transparent-agent/skills/transparent-agent/assets/flow.schema.json). A field that is not listed here is an error, so that a misspelled one does not go unnoticed.
+
+At the top of the file:
+
+| Field    | Required | Type    | Meaning                                                                                                 |
+| -------- | -------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| `name`   | yes      | string  | the name of the [extension](#extensions) that holds the state                                           |
+| `title`  | yes      | string  | a heading for a person, in one line                                                                     |
+| `script` | no       | string  | path of the Python script that runs the checks, relative to this file; required once there is a `check` |
+| `keep`   | no       | boolean | `true` when the state must outlive the work, as for any extension                                       |
+
+In `[flows.<name>]`, one table for each flow, and at least one:
+
+| Field     | Required | Type            | Meaning                                                             |
+| --------- | -------- | --------------- | ------------------------------------------------------------------- |
+| `steps`   | no       | list of strings | names of its steps, in order; every step of the file, when left out |
+| `approve` | no       | list of strings | those of its steps whose result the person approves                 |
+| `check`   | no       | list of strings | checks that must pass before the flow starts                        |
+
+In `[[step]]`, one for each step, and at least one:
+
+| Field         | Required | Type            | Meaning                                                    |
+| ------------- | -------- | --------------- | ---------------------------------------------------------- |
+| `name`        | yes      | string          | its name, unique in the file, which a person sees          |
+| `instruction` | yes      | string          | what the agent does in this step, in one or more lines     |
+| `exits`       | no       | table           | other ways out: the name of each, and the step it leads to |
+| `check`       | no       | list of strings | checks that must pass before the agent goes on             |
+
+### Going through a flow
+
+- **Going on** leads to the next step in the order of the flow. It is refused while a check of the step fails, while a step that the person approves has no approval, and while the work waits for the person. Going on from the last step finishes the flow.
+- **An exit** leads to the step it names and needs neither approval nor checks, so it is for going back. One whose step the flow does not have is not offered.
+- **An approval** is in the person's own words, and counts for one visit of the step: coming back asks again.
+- **A check** is a name. `script` gets it as its only argument, runs in the workspace, and gets the state as JSON on standard input. Exit code 0 passes; any other refuses, with the printed text as the reason. A check that passes may print a JSON object, which is added to `data`.
+- **The flow is not the plan.** The progress file still holds the concrete parts of this work and what waits for the person. It is finished only after the flow, unless the work is given up.
+
+### State of a flow
+
+The [extension](#extensions) named by `name` shows the steps to any reader as a `flow` item, and holds the state in its field `flow`:
+
+| Field        | Required | Type   | Meaning                                                                                                             |
+| ------------ | -------- | ------ | ------------------------------------------------------------------------------------------------------------------- |
+| `name`       | yes      | string | the flow that runs, such as `Careful`                                                                               |
+| `step`       | yes      | string | the step the agent is in, or the last one                                                                           |
+| `approval`   | no       | string | the words that approved this step, until the agent leaves it                                                        |
+| `data`       | yes      | object | what the checks printed                                                                                             |
+| `log`        | yes      | list   | what happened, oldest first: `{at, agent, step, event, text}`, with the `event` `start`, `go`, `approve`, or `note` |
+| `finishedAt` | no       | string | when the flow was finished, in RFC 3339 in UTC                                                                      |
+| `givenUpAt`  | no       | string | when the work was given up with the flow unfinished                                                                 |
+
+The state never holds the path of the flow file: whoever goes on with the flow names the file again, so work can move to another machine, and no script is run because a state file says so.
+
+The skill runs flows with `transparent_agent.py flow`; its [guide](plugins/transparent-agent/skills/transparent-agent/references/flows.md) has the commands.
 
 ## Progress viewer
 

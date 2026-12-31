@@ -192,6 +192,17 @@ class Flow(unittest.TestCase):
             shown = {line.split("`")[1] for line in table.splitlines() if line.startswith("| `")}
             self.assertEqual(shown, set(fields["properties"]) - {"flows", "step"})
 
+    def test_the_specification_shows_a_right_file_and_every_field(self):
+        section = (ROOT / "SPECIFICATION.md").read_text(encoding="utf-8").split("## Flows")[1].split("\n## ")[0]
+        self.definition.write_text(section.split("```toml\n")[1].split("```")[0], encoding="utf-8")
+        self.assertIn("Its flows: Quick, Careful", self.flow())
+        schema = json.loads((SCRIPT.parent.parent / "assets/flow.schema.json").read_text(encoding="utf-8"))
+        tables = section.split("| Field ")[1:4]
+        for table, fields in zip(tables, (schema, schema["$defs"]["flow"], schema["$defs"]["step"])):
+            shown = {line.split("`")[1]: "| yes" in line for line in table.splitlines() if line.startswith("| `")}
+            required = fields.get("required", [])
+            self.assertEqual(shown, {name: name in required for name in fields["properties"] if name not in ("flows", "step")})
+
     def test_every_action_that_writes_needs_the_name_of_the_agent(self):
         self.begin()
         for action in (["start"], ["go"], ["approve", "x"], ["note", "x"]):

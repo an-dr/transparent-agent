@@ -27,6 +27,12 @@ The standard and the skill have versions of their own.
 - Numbered rules, a guide and an example for extensions, and a review, on request, of whether a skill contradicts the standard.
 - `check` reports missing screenshots, committed earlier work, and an extension with a current step after the work is finished.
 
+## [0.11.0] - 2026-12-31
+
+### Added
+
+- [Flows](SPECIFICATION.md#flows): a workflow as a TOML file of flows and steps, how an agent goes through it, and the state it leaves in an extension.
+
 ## [0.10.0] - 2026-12-29
 
 *Newer than 1.0.0. The number goes back below 1.0.0, so a later release may again change any part of the standard.*
@@ -91,6 +97,7 @@ The standard and the skill have versions of their own.
 
 [skill-v2.1.0]: https://github.com/an-dr/transparent-agent/releases/tag/skill-v2.1.0
 [skill-v2.0.0]: https://github.com/an-dr/transparent-agent/releases/tag/skill-v2.0.0
+[0.11.0]: https://github.com/an-dr/transparent-agent/releases/tag/v0.11.0
 [0.10.0]: https://github.com/an-dr/transparent-agent/releases/tag/v0.10.0
 [skill-v1.1.0]: https://github.com/an-dr/transparent-agent/releases/tag/skill-v1.1.0
 [1.0.0]: https://github.com/an-dr/transparent-agent/releases/tag/v1.0.0

@@ -1,6 +1,6 @@
 # Flows
 
-A flow is a workflow in one TOML file: a list of steps, each with an instruction for the agent. `transparent-agent` shows the agent one step at a time and does not let it skip an approval or a check.
+A flow is a workflow in one TOML file: a list of steps, each with an instruction for the agent. `transparent-agent` shows the agent one step at a time and does not let it skip an approval or a check. The [specification](https://github.com/an-dr/transparent-agent/blob/v0.11.0/SPECIFICATION.md#flows) defines the format in full.
 
 ## Write one
 
