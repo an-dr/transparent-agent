@@ -2,6 +2,14 @@
 
 The standard and the skill have versions of their own.
 
+## Unreleased
+
+### Added
+
+- `extension <definition.yaml> set|add|show` keeps the values of a record extension. Its YAML definition says each field's type, the instruction for what to write, and the flow steps in which it is due.
+- After each `go`, the engine lists the fields that were due in the step left and were not written, and the fields due in the step entered. Reminders never block a step.
+- Before each command, the state files are checked against the standard and the definitions. A broken state is restored from `.transparent-agent/snapshot`, which holds the state before the last step, and the command is refused with what was undone.
+
 ## [skill-v2.1.0] - 2026-12-31
 
 ### Added

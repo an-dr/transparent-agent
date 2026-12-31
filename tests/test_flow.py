@@ -40,6 +40,21 @@ steps:
     instruction: Show the album.
 """.replace("BEGAN", GATE % (("began",) * 3)).replace("MADE", GATE % (("made",) * 3))
 
+NOTEBOOK = """
+name: album-notes
+title: Album notes
+keep: true
+fields:
+  pages:
+    type: text
+    instruction: The pages made, in one line.
+    due: [Make]
+  picks:
+    type: log
+    instruction: The pictures chosen, one line.
+    due: [Design]
+"""
+
 CHECKS = """
 import json, os, sys
 state = json.load(sys.stdin)
@@ -215,6 +230,38 @@ class Flow(unittest.TestCase):
         self.assertNotIn("finishedAt", self.extension()["flow"])
         self.assertNotIn("current", self.stages().values())
         self.assertIn("No problems", self.run_script("check"))
+
+    def notebook(self):
+        path = self.folder.parent / "notebook.yaml"
+        path.write_text(NOTEBOOK, encoding="utf-8")
+        return str(path)
+
+    def test_a_record_is_reminded_after_its_step_and_checked_before_each_step(self):
+        notebook = self.notebook()
+        self.begin()
+        self.run_script("extension", notebook, "show", "--agent", "Tester")
+        self.assertIn("picks: nothing yet", self.run_script("extension", notebook, "show", "--agent", "Tester"))
+        self.assertIn("is a log", self.run_script("extension", notebook, "set", "picks", "one", "--agent", "Tester", code=1))
+        self.flow("approve", "fine")
+        said = self.flow("go")
+        self.assertIn("Still due for Design; not blocked, write it now:", said)
+        self.assertIn("picks: The pictures chosen, one line.", said)
+        self.run_script("extension", notebook, "add", "picks", "IMG_1 for the cover", "--agent", "Tester")
+        self.assertIn("step Make", self.flow())
+        self.run_script("extension", notebook, "set", "pages", "Three pages", "--agent", "Tester")
+        # An agent that breaks the state file by hand: the next command restores the last step.
+        file = self.folder / ".transparent-agent/progress.album-notes.json"
+        broken = json.loads(file.read_text(encoding="utf-8"))
+        broken["values"]["pages"] = "a bare string"
+        file.write_text(json.dumps(broken), encoding="utf-8")
+        said = self.flow("go", code=1)
+        self.assertIn("restored to the state before the last step", said)
+        # The step that made Make current is undone with everything written after it began.
+        self.assertEqual(self.extension_of("album-notes")["values"], {})
+        self.assertIn("step Design", self.flow())
+
+    def extension_of(self, name):
+        return json.loads((self.folder / f".transparent-agent/progress.{name}.json").read_text(encoding="utf-8"))
 
     def test_a_wrong_file_is_refused_before_the_work_starts(self):
         self.run_script("start", "--task", "Album", "--plan", "Sort pictures", "Print", "--agent", "Tester")

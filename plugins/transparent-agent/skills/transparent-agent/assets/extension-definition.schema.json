@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Transparent Agent extension definition",
+  "description": "What an extension keeps: its fields, what each holds, and the steps of a flow that ask for it.",
+  "type": "object",
+  "required": [
+    "name",
+    "title",
+    "fields"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "description": "Names the extension file, progress.<name>.json.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "title": {
+      "description": "A heading for a person.",
+      "$ref": "#/$defs/line"
+    },
+    "keep": {
+      "description": "Whether the extension outlives the work.",
+      "type": "boolean"
+    },
+    "fields": {
+      "description": "Each field by its name.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/field"
+      }
+    }
+  },
+  "$defs": {
+    "field": {
+      "type": "object",
+      "required": [
+        "type",
+        "instruction"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "text: one value, replaced by each set. log: lines, only added.",
+          "enum": [
+            "text",
+            "log"
+          ]
+        },
+        "instruction": {
+          "description": "What to put in the field, for the agent.",
+          "$ref": "#/$defs/line"
+        },
+        "due": {
+          "description": "The steps of a flow in which the field is asked for.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        }
+      }
+    },
+    "line": {
+      "type": "string",
+      "pattern": "^[^\\n]*\\S[^\\n]*$"
+    }
+  }
+}

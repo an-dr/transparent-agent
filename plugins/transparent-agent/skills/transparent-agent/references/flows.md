@@ -132,6 +132,10 @@ In `steps`, one entry for each step:
 | `plan`          | no       | lines this step adds to the plan when the flow starts                              |
 | `complete_plan` | no       | `true` when `go` waits until no part of the plan is TBD                            |
 
+## Records
+
+An extension can define the values the work keeps, in YAML: see [records](https://github.com/an-dr/transparent-agent/blob/main/SPECIFICATION.md#records) in the specification. After each `go`, the engine lists the values that were due and are not written; it never blocks on them. Before each command, the state is checked, and a broken state goes back to `.transparent-agent/snapshot`, which holds the state before the last step.
+
 ## Several flows in one file
 
 Flows can share steps. Each lists the ones it uses and what the user approves:
