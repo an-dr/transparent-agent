@@ -16,7 +16,7 @@ It works in any folder — a code repository or a plain directory — and with a
 - **Accountable decisions and handovers** — Every write carries the running tool's name (`--agent`), and `decisions` records only choices and assumptions the agent made without you — never buried under your own answers.
 - **Readable history across sessions** — Finished, stale, and replaced tasks move to `.transparent-agent/history/` instead of being overwritten, so people and future agents can inspect past plans and decisions (`history`, `status --record <name>`) or resume them (`take-over --record <name>`).
 - **Schema-validated extensions** — Any workflow skill can add its own stages, counters, or structured state by shipping a JSON Schema and submitting updates through `transparent-agent` — no custom reporting scripts required.
-- **Workflows as data** — A skill can define its workflow in [one TOML file](plugins/transparent-agent/skills/transparent-agent/references/flows.md): steps with instructions, approvals, and checks. The agent gets one step at a time and cannot skip an approval.
+- **Workflows as data** — A skill can define its workflow in [one YAML file](plugins/transparent-agent/skills/transparent-agent/references/flows.md): steps with instructions, approvals, and gates. The agent gets one step at a time and cannot skip an approval.
 
 ## What is recorded
 
@@ -36,7 +36,7 @@ Only `format`, `task`, `state`, and `updatedAt` are required. While work runs, t
 
 ## Quick start
 
-You need Python 3.9 or later and an AI agent that loads skills. Workflows [written as a flow](plugins/transparent-agent/skills/transparent-agent/references/flows.md) need Python 3.11.
+You need Python 3.9 or later and an AI agent that loads skills. That is also enough for workflows [written as a flow](plugins/transparent-agent/skills/transparent-agent/references/flows.md).
 
 1. **Install the skill:** copy `plugins/transparent-agent/skills/transparent-agent/` into your agent's skills directory (for example `~/.claude/skills/` for Claude Code), and add one line to the instructions it always loads (`AGENTS.md` or `CLAUDE.md`):
 

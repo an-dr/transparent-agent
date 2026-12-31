@@ -14,7 +14,9 @@ The rules that a skill or an extension must keep are numbered in [rules.md](plug
 python -m unittest discover -s tests
 ```
 
-It needs Python 3.9 or later, Git, and nothing else. The tests of `flow` need Python 3.11, which reads TOML, and are skipped before it.
+It needs Python 3.9 or later, Git, and nothing else.
+
+`scripts/vendor/yaml` is PyYAML 6.0.3, the `lib/yaml` folder and the license of its source archive from PyPI, unchanged. It reads flow files, so that nothing is installed. To update it, replace the whole folder with that of a newer release and name the version here.
 
 ## Versions
 

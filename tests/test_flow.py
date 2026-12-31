@@ -1,4 +1,4 @@
-"""Goes through flows that a TOML file defines, as an agent does.
+"""Goes through flows that a YAML file defines, as an agent does.
 
 Run with `python -m unittest discover -s tests`.
 """
@@ -14,34 +14,31 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "plugins/transparent-agent/skills/transparent-agent/scripts/transparent_agent.py"
 
+GATE = "{linux: python3 ./checks.py %s, macos: python3 ./checks.py %s, windows: python ./checks.py %s}"
+
 FLOW = """
-name = "album"
-title = "Photo album"
-script = "checks.py"
+name: album
+title: Photo album
 
-[flows.Quick]
-steps = ["Make", "Review"]
-approve = ["Review"]
-check = ["began"]
+flows:
+  Quick:
+    steps: [Make, Review]
+    approve: [Review]
+    gate_cmd: [BEGAN]
+  Careful:
+    approve: [Design, Review]
 
-[flows.Careful]
-approve = ["Design", "Review"]
-
-[[step]]
-name = "Design"
-instruction = "Use the layout guide for over 50 pictures."
-
-[[step]]
-name = "Make"
-check = ["made"]
-exits = {rethink = "Design"}
-instruction = "Make the pages."
-
-[[step]]
-name = "Review"
-exits = {redo = "Make"}
-instruction = "Show the album."
-"""
+steps:
+  - name: Design
+    instruction: Use the layout guide for over 50 pictures.
+  - name: Make
+    gate_cmd: [MADE]
+    exits: {rethink: Design}
+    instruction: Make the pages.
+  - name: Review
+    exits: {redo: Make}
+    instruction: Show the album.
+""".replace("BEGAN", GATE % (("began",) * 3)).replace("MADE", GATE % (("made",) * 3))
 
 CHECKS = """
 import json, os, sys
@@ -53,7 +50,6 @@ elif not os.path.exists("pages.txt"):
 """
 
 
-@unittest.skipIf(sys.version_info < (3, 11), "`flow` needs Python 3.11, which reads TOML")
 class Flow(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -61,7 +57,7 @@ class Flow(unittest.TestCase):
         self.folder = Path(folder.name).resolve() / "work"
         self.folder.mkdir()
         # The definition is a skill's, outside the workspace.
-        self.definition = self.folder.parent / "flow.toml"
+        self.definition = self.folder.parent / "flow.yaml"
         self.definition.write_text(FLOW, encoding="utf-8")
         (self.folder.parent / "checks.py").write_text(CHECKS, encoding="utf-8")
         self.environment = {**os.environ, "GIT_CEILING_DIRECTORIES": str(self.folder.parent)}
@@ -118,9 +114,21 @@ class Flow(unittest.TestCase):
         self.assertIn("step Design", self.flow("go", "rethink"))
         self.assertIn("has not approved", self.flow("go", code=1))
 
+    def test_an_outcome_asks_for_a_result_and_a_person_sees_it(self):
+        text = FLOW.replace("- name: Design\n", "- name: Design\n    outcome: A design.\n    verify: Read it again.\n")
+        self.definition.write_text(text, encoding="utf-8")
+        said = self.begin()
+        self.assertIn("A design.", said)
+        self.assertIn("Read it again.", said)
+        self.flow("approve", "fine")
+        self.assertIn("--result", self.flow("go", code=1))
+        self.flow("go", "--result", "Three pages drawn")
+        self.assertIn({"label": "Design", "text": "Three pages drawn"}, self.extension()["items"])
+        self.assertIn("result: Three pages drawn", self.flow())
+
     def test_the_route_becomes_the_plan_and_must_be_known_before_building(self):
-        text = FLOW.replace('name = "Design"\n', 'name = "Design"\nplan = ["Look at the pictures"]\ncomplete_plan = true\n')
-        text = text.replace('name = "Make"\n', 'name = "Make"\nplan = ["[TBD: The pages.]"]\n')
+        text = FLOW.replace("- name: Design\n", "- name: Design\n    plan: [Look at the pictures]\n    complete_plan: true\n")
+        text = text.replace("- name: Make\n", '- name: Make\n    plan: ["[TBD: The pages.]"]\n')
         self.definition.write_text(text, encoding="utf-8")
         self.run_script("start", "--task", "Album", "--agent", "Tester")
         said = self.flow("start", "--flow", "Careful")
@@ -193,14 +201,14 @@ class Flow(unittest.TestCase):
     def test_a_wrong_file_is_refused_before_the_work_starts(self):
         self.run_script("start", "--task", "Album", "--plan", "Sort pictures", "Print", "--agent", "Tester")
         for right, wrong, said in (
-            ('steps = ["Make", "Review"]', 'steps = ["Mkae"]', "unknown step `Mkae`"),
-            ('approve = ["Review"]', 'approve = ["Design"]', "none of its steps"),
-            ('redo = "Make"', 'redo = "Mkae"', "unknown step `Mkae`"),
-            ('exits = {redo', 'exit = {redo', "unexpected field 'exit'"),
-            ('instruction = "Make the pages."', "", "missing required field 'instruction'"),
-            ('script = "checks.py"', "", "`check` needs `script`"),
-            ('name = "Review"', 'name = "Make"', "two steps are named `Make`"),
-            ("[flows.Quick]", "[flows.Quick", "cannot be read"),
+            ("steps: [Make, Review]", "steps: [Mkae]", "unknown step `Mkae`"),
+            ("approve: [Review]", "approve: [Design]", "none of its steps"),
+            ("redo: Make", "redo: Mkae", "unknown step `Mkae`"),
+            ("exits: {redo", "exit: {redo", "unexpected field 'exit'"),
+            ("    instruction: Make the pages.\n", "", "missing required field 'instruction'"),
+            ("macos: python3 ./checks.py began", "mac: python3 ./checks.py began", "does not match any allowed schema"),
+            ("name: Review", "name: Make", "two steps are named `Make`"),
+            ("steps: [Make, Review]", "steps: [Make, Review", "cannot be read"),
         ):
             with self.subTest(said):
                 self.assertIn(right, FLOW)
@@ -210,30 +218,30 @@ class Flow(unittest.TestCase):
 
     def test_a_state_that_does_not_fit_the_file_is_for_the_user_to_settle(self):
         self.begin()
-        self.definition.write_text(FLOW.replace('"Design"', '"Draft"'), encoding="utf-8")
+        self.definition.write_text(FLOW.replace("Design", "Draft"), encoding="utf-8")
         self.assertIn("Ask the user", self.flow(code=1))
         self.assertIn("step Draft", self.flow("start", "--flow", "Careful", "--replace"))
 
     def test_the_guide_shows_a_right_file_and_every_field(self):
         guide = (SCRIPT.parent.parent / "references/flows.md").read_text(encoding="utf-8")
-        self.definition.write_text(guide.split("```toml\n")[1].split("```")[0], encoding="utf-8")
+        self.definition.write_text(guide.split("```yaml\n")[1].split("```")[0], encoding="utf-8")
         self.assertIn("Its flows: Album", self.flow())
         schema = json.loads((SCRIPT.parent.parent / "assets/flow.schema.json").read_text(encoding="utf-8"))
         tables = guide.split("## All fields")[1].split("## Several")[0].split("| Field ")[1:]
         for table, fields in zip(tables, (schema, schema["$defs"]["flow"], schema["$defs"]["step"])):
             shown = {line.split("`")[1] for line in table.splitlines() if line.startswith("| `")}
-            self.assertEqual(shown, set(fields["properties"]) - {"flows", "step"})
+            self.assertEqual(shown, set(fields["properties"]))
 
     def test_the_specification_shows_a_right_file_and_every_field(self):
         section = (ROOT / "SPECIFICATION.md").read_text(encoding="utf-8").split("## Flows")[1].split("\n## ")[0]
-        self.definition.write_text(section.split("```toml\n")[1].split("```")[0], encoding="utf-8")
+        self.definition.write_text(section.split("```yaml\n")[1].split("```")[0], encoding="utf-8")
         self.assertIn("Its flows: Quick, Careful", self.flow())
         schema = json.loads((SCRIPT.parent.parent / "assets/flow.schema.json").read_text(encoding="utf-8"))
         tables = section.split("| Field ")[1:4]
         for table, fields in zip(tables, (schema, schema["$defs"]["flow"], schema["$defs"]["step"])):
             shown = {line.split("`")[1]: "| yes" in line for line in table.splitlines() if line.startswith("| `")}
             required = fields.get("required", [])
-            self.assertEqual(shown, {name: name in required for name in fields["properties"] if name not in ("flows", "step")})
+            self.assertEqual(shown, {name: name in required for name in fields["properties"]})
 
     def test_every_action_that_writes_needs_the_name_of_the_agent(self):
         self.begin()

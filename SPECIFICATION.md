@@ -141,40 +141,45 @@ A workflow or a tool may show more than the progress file does, such as its own 
 
 ## Flows
 
-A flow is a workflow written as one [TOML](https://toml.io/en/v1.0.0) file: a list of steps, each with an instruction for the agent. A program that runs it shows the agent one step at a time, and lets no approval or check be skipped. The file belongs to the skill or tool whose workflow it is, not to the workspace.
+A flow is a workflow written as one [YAML](https://yaml.org/spec/1.1/) file: a list of steps, each with an instruction for the agent. A program that runs it shows the agent one step at a time, and lets no approval or check be skipped. The file belongs to the skill or tool whose workflow it is, not to the workspace.
 
-```toml
-name = "photo-album"                  # the name of the extension that holds the state
-title = "Photo album"                 # a heading for a person
-script = "checks.py"                  # runs the checks below
+```yaml
+name: photo-album          # the name of the extension that holds the state
+title: Photo album         # a heading for a person
 
-[flows.Quick]                         # one flow: its steps, and those the person approves
-steps = ["Make", "Review"]
-approve = ["Review"]
+flows:
+  Quick:                   # one flow: its steps, and those the person approves
+    steps: [Make, Review]
+    approve: [Review]
+  Careful:                 # another flow over the same steps
+    approve: [Design, Review]
 
-[flows.Careful]                       # another flow over the same steps
-steps = ["Design", "Make", "Review"]
-approve = ["Design", "Review"]
+steps:
+  - name: Design
+    plan: ["[TBD: The pages of the album, once the pictures are seen.]"]
+    outcome: A list of the pages, with the pictures of each.
+    verify: Every picture is on exactly one page.
+    instruction: |
+      Propose the pages of the album.
+      Use the layout guide for over 50 pictures.
 
-[[step]]
-name = "Design"
-instruction = "Propose the pages of the album. Use the layout guide for over 50 pictures."
+  - name: Make
+    complete_plan: true
+    gate_cmd:
+      - linux: python3 ./checks.py pages-exist
+        macos: python3 ./checks.py pages-exist
+        windows: python ./checks.py pages-exist
+    instruction: Make the pages.
 
-[[step]]
-name = "Make"
-check = ["pages-exist"]               # must pass before the next step
-instruction = "Make the pages."
-
-[[step]]
-name = "Review"
-exits = {redo = "Make"}               # another way out, back to an earlier step
-instruction = "Show the album to the person. Take `redo` when they want changes."
+  - name: Review
+    exits: {redo: Make}          # another way out, back to an earlier step
+    instruction: Show the album to the person. Take `redo` when they want changes.
 ```
 
 In `Careful`, the agent goes this way:
 
 ```text
-Design ──approved──▶ Make ──pages-exist passes──▶ Review ──approved──▶ finished
+Design ──approved──▶ Make ──gate_cmd passes────▶ Review ──approved──▶ finished
                       ▲                             │
                       └────────────redo─────────────┘
 ```
@@ -185,38 +190,44 @@ Its formal definition is [flow.schema.json](plugins/transparent-agent/skills/tra
 
 At the top of the file:
 
-| Field    | Required | Type    | Meaning                                                                                                 |
-| -------- | -------- | ------- | ------------------------------------------------------------------------------------------------------- |
-| `name`   | yes      | string  | the name of the [extension](#extensions) that holds the state                                           |
-| `title`  | yes      | string  | a heading for a person, in one line                                                                     |
-| `script` | no       | string  | path of the Python script that runs the checks, relative to this file; required once there is a `check` |
-| `keep`   | no       | boolean | `true` when the state must outlive the work, as for any extension                                       |
+| Field   | Required | Type    | Meaning                                                           |
+| ------- | -------- | ------- | ----------------------------------------------------------------- |
+| `name`  | yes      | string  | the name of the [extension](#extensions) that holds the state     |
+| `title` | yes      | string  | a heading for a person, in one line                               |
+| `keep`  | no       | boolean | `true` when the state must outlive the work, as for any extension |
+| `flows` | yes      | mapping | the flows, by name                                                |
+| `steps` | yes      | list    | the steps                                                         |
 
-In `[flows.<name>]`, one table for each flow, and at least one:
+In `flows.<name>`, one entry for each flow, and at least one:
 
-| Field     | Required | Type            | Meaning                                                             |
-| --------- | -------- | --------------- | ------------------------------------------------------------------- |
-| `steps`   | no       | list of strings | names of its steps, in order; every step of the file, when left out |
-| `approve` | no       | list of strings | those of its steps whose result the person approves                 |
-| `check`   | no       | list of strings | checks that must pass before the flow starts                        |
+| Field      | Required | Type             | Meaning                                                             |
+| ---------- | -------- | ---------------- | ------------------------------------------------------------------- |
+| `steps`    | no       | list of strings  | names of its steps, in order; every step of the file, when left out |
+| `approve`  | no       | list of strings  | those of its steps whose result the person approves                 |
+| `gate_cmd` | no       | list of commands | commands that must pass before the flow starts                      |
 
-In `[[step]]`, one for each step, and at least one:
+In `steps`, one entry for each step, and at least one:
 
-| Field         | Required | Type            | Meaning                                                    |
-| ------------- | -------- | --------------- | ---------------------------------------------------------- |
-| `name`        | yes      | string          | its name, unique in the file, which a person sees          |
-| `instruction` | yes      | string          | what the agent does in this step, in one or more lines     |
-| `exits`       | no       | table           | other ways out: the name of each, and the step it leads to |
-| `check`       | no       | list of strings | checks that must pass before the agent goes on             |
-| `plan`        | no       | list of strings | what this step adds to the plan when the flow starts       |
-| `complete_plan` | no     | boolean         | `true` when the agent goes on only with no part left TBD   |
+| Field           | Required | Type             | Meaning                                                    |
+| --------------- | -------- | ---------------- | ---------------------------------------------------------- |
+| `name`          | yes      | string           | its name, unique in the file, which a person sees          |
+| `instruction`   | yes      | string           | what the agent does in this step                           |
+| `outcome`       | no       | string           | what must exist when the step is done                      |
+| `verify`        | no       | string           | how the agent confirms the outcome                         |
+| `exits`         | no       | mapping          | other ways out: the name of each, and the step it leads to |
+| `gate_cmd`      | no       | list of commands | commands that must pass before the agent goes on           |
+| `plan`          | no       | list of strings  | what this step adds to the plan when the flow starts       |
+| `complete_plan` | no       | boolean          | `true` when the agent goes on only with no part left TBD   |
+
+A command is one line, run by every system, or a mapping of `linux`, `windows`, and `macos` to one line each. A gate with no command for the system refuses, so none is skipped unnoticed.
 
 ### Going through a flow
 
-- **Going on** leads to the next step in the order of the flow. It is refused while a check of the step fails, while a step that the person approves has no approval, and while the work waits for the person. Going on from the last step finishes the flow.
-- **An exit** leads to the step it names and needs neither approval nor checks, so it is for going back. One whose step the flow does not have is not offered.
+- **Going on** leads to the next step in the order of the flow. It is refused while a gate of the step fails, while a step that the person approves has no approval, and while the work waits for the person. Going on from the last step finishes the flow.
+- **A result** is one line in which the agent says what it produced. A step with an `outcome` is not left by going on without one. It is the agent's claim, not proof; the person reads it in the extension.
+- **An exit** leads to the step it names and needs neither approval nor gates, so it is for going back. One whose step the flow does not have is not offered.
 - **An approval** is in the person's own words, and counts for one visit of the step: coming back asks again.
-- **A check** is a name. `script` gets it as its only argument, runs in the workspace, and gets the state as JSON on standard input. Exit code 0 passes; any other refuses, with the printed text as the reason. A check that passes may print a JSON object, which is added to `data`.
+- **A gate** is a command in `gate_cmd`, run by the program that runs the flow, in the workspace, by `cmd` on Windows and `sh` elsewhere, for at most 10 minutes. It gets the state as JSON on standard input. Exit code 0 passes; any other refuses, with the printed text as the reason. When it prints one JSON object, that is added to `data`. A word that starts with `./` and names a file beside the flow file means that file; any other path is the workspace's.
 - **The flow is the route, the `plan` is that route filled in.** The flow holds the steps every work goes through, such as "Implement". The `plan` in the progress file says what this work does in each, such as "Draw the status bar". When a flow with `plan` lines starts, they replace the parts of the plan that are not done, and finished parts stay. The agent replaces each `[TBD: ...]` with real steps as soon as it knows them, and cannot leave a step with `complete_plan` while one is left. A flow does not go to another step while the plan has no current part.
 - **The rest of the progress file is untouched**, such as questions and decisions. The work is finished only after the flow, unless it is given up.
 
@@ -229,12 +240,12 @@ The [extension](#extensions) named by `name` shows the steps to any reader as a 
 | `name`       | yes      | string | the flow that runs, such as `Careful`                                                                               |
 | `step`       | yes      | string | the step the agent is in, or the last one                                                                           |
 | `approval`   | no       | string | the words that approved this step, until the agent leaves it                                                        |
-| `data`       | yes      | object | what the checks printed                                                                                             |
-| `log`        | yes      | list   | what happened, oldest first: `{at, agent, step, event, text}`, with the `event` `start`, `go`, `approve`, or `note` |
+| `data`       | yes      | object | what the gates printed                                                                                              |
+| `log`        | yes      | list   | what happened, oldest first: `{at, agent, step, event, text}`, with the `event` `start`, `go`, `result`, `approve`, or `note` |
 | `finishedAt` | no       | string | when the flow was finished, in RFC 3339 in UTC                                                                      |
 | `givenUpAt`  | no       | string | when the work was given up with the flow unfinished                                                                 |
 
-The state never holds the path of the flow file: whoever goes on with the flow names the file again, so work can move to another machine, and no script is run because a state file says so.
+The state never holds the path of the flow file: whoever goes on with the flow names the file again, so work can move to another machine, and no command is run because a state file says so. A flow file runs commands, so it is trusted as a script is.
 
 The skill runs flows with `transparent_agent.py flow`; its [guide](plugins/transparent-agent/skills/transparent-agent/references/flows.md) has the commands.
 
