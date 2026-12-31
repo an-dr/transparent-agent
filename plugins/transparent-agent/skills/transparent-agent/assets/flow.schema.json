@@ -45,6 +45,8 @@
         "name": { "$ref": "#/$defs/line" },
         "instruction": { "description": "What the agent does in this step.", "type": "string", "pattern": "\\S" },
         "check": { "description": "Checks that must pass before the next step.", "$ref": "#/$defs/names" },
+        "plan": { "description": "What this step adds to the plan when the flow starts; `[TBD: ...]` for what is not known yet.", "$ref": "#/$defs/names" },
+        "complete_plan": { "description": "Whether `go` waits until no part of the plan is TBD.", "type": "boolean" },
         "exits": {
           "description": "Other ways out: the name of each, and the step it leads to.",
           "type": "object",

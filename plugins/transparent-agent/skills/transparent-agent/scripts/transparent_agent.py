@@ -1085,6 +1085,7 @@ def read_definition(path):
     if problems:
         raise Refused(f"the flow file {path} is wrong: " + "; ".join(problems))
     definition["folder"] = file.parent
+    definition["file"] = file
     definition["steps"] = {step["name"]: step for step in definition["step"]}
     return definition
 
@@ -1202,7 +1203,58 @@ def refuse_no_plan(progress):
         )
 
 
-def flow_text(definition, state, progress):
+def is_tbd(part):
+    return part["name"].startswith("[TBD")
+
+
+def lay_route(definition, flow, progress):
+    """Writes the flow's route into the plan: what the agent then makes
+    specific. What is done stays. False when the flow declares no route."""
+    done = {part["name"] for part in progress.get("plan", []) if part["state"] == "done"}
+    route = [line for name in flow_steps(definition, flow) for line in definition["steps"][name].get("plan", [])]
+    route = [line for line in dict.fromkeys(route) if line not in done]
+    if not route:
+        return False
+    before = current_step(progress)
+    set_plan(progress, route)
+    if current_step(progress) != before:
+        progress["stepSince"] = now_text()
+    return True
+
+
+def refuse_open_plan(progress, step):
+    """Nothing is built on a plan that still has a part to be decided."""
+    open_parts = [part["name"] for part in progress.get("plan", []) if part["state"] != "done" and is_tbd(part)]
+    if open_parts:
+        raise Refused(
+            f"`{step}` ends with a plan whose every part is known. Replace these with real steps, using `update --plan`: "
+            + "; ".join(open_parts)
+        )
+
+
+def plan_text(progress):
+    plan = (progress or {}).get("plan", [])
+    lines = ["Your plan is the route of this flow in the detail of this work. As soon as you know more, replace each [TBD] with real, small steps:"]
+    lines += [f"  {number}. [{part['state']}] {part['name']}" for number, part in enumerate(plan, 1)]
+    if any(part["state"] == "current" and is_tbd(part) for part in plan):
+        lines.append("The current part is still [TBD]: replace it with real steps before you work on it.")
+    return lines if plan else ["Plan: empty. Write one with `update --plan`."]
+
+
+def command_lines(definition, state, agent):
+    """The commands as they are typed, so that none has to be put together."""
+    script = f'python "{Path(__file__).resolve().as_posix()}"'
+    by = f'--agent "{agent}"' if agent else "--agent \"<your tool's name>\""
+    flow = f'{script} flow "{definition["file"].as_posix()}"'
+    lines = ["Commands:", f"  a plan part is finished: {script} update --next {by}"]
+    lines.append(f'  the plan changes (all parts that are left, current first): {script} update --plan "<step>" "<step>" {by}')
+    if awaits_approval(definition, state):
+        lines.append(f'  the user approved: {flow} approve "<their words>" {by}')
+    lines.append(f"  this step is finished: {flow} go {by}")
+    return lines
+
+
+def flow_text(definition, state, progress, agent=None):
     """What the agent reads: the current step alone, where it can go, and the
     part of the plan it is at, which it keeps up to date beside the flow."""
     exits = [f"`go {name}` -> {target}" for name, target in flow_exits(definition, state).items()]
@@ -1217,9 +1269,9 @@ def flow_text(definition, state, progress):
     if checks:
         lines.append("`go` checks: " + ", ".join(checks))
     lines.append("Exits: " + "; ".join(exits) + ". Take one before you do anything of a later step.")
-    plan = (progress or {}).get("plan", [])
-    current = [f"{number} of {len(plan)}, {part['name']}" for number, part in enumerate(plan, 1) if part["state"] == "current"]
-    lines.append(f"Plan: {current[0] if current else 'no current part'}. Keep it up to date with `update --next` and `update --plan`.")
+    if definition["steps"][state["step"]].get("complete_plan"):
+        lines.append("`go` is refused while a part of the plan is [TBD].")
+    lines += ["", *plan_text(progress), "", *command_lines(definition, state, agent)]
     return "\n".join(lines)
 
 
@@ -1268,7 +1320,9 @@ def flow_start(workspace, arguments):
     flow = arguments.flow or (names[0] if len(names) == 1 else None)
     if flow not in names:
         raise Refused(f"say which flow with --flow: {', '.join(names)}")
-    refuse_no_plan(progress)
+    routed = any("plan" in definition["steps"][name] for name in flow_steps(definition, flow))
+    if not routed:
+        refuse_no_plan(progress)
     extension, old = {}, None
     try:
         extension, old = flow_state(workspace, definition)
@@ -1283,9 +1337,10 @@ def flow_start(workspace, arguments):
     if unfinished:
         # Changed to another flow: what was noted still holds, but no approval does.
         state["log"] = [entry for entry in old["log"] if entry["event"] == "note"]
+    lay_route(definition, flow, progress)
     log_flow(state, arguments, "start", flow)
     write_flow(workspace, definition, progress, extension, state)
-    print(flow_text(definition, state, progress))
+    print(flow_text(definition, state, progress, arguments.agent))
 
 
 def flow_go(workspace, arguments):
@@ -1304,6 +1359,8 @@ def flow_go(workspace, arguments):
         data = run_checks(workspace, definition, state, definition["steps"][step].get("check", []))
         if awaits_approval(definition, state):
             raise Refused(f"the user has not approved `{step}`; show them the result, then record their words with `approve`")
+        if definition["steps"][step].get("complete_plan"):
+            refuse_open_plan(progress, step)
         state["data"] = data
         target = next_step(definition, state)
     if target is not None:
@@ -1317,7 +1374,7 @@ def flow_go(workspace, arguments):
     else:
         state["step"] = target
     write_flow(workspace, definition, progress, extension, state)
-    print(flow_text(definition, state, progress))
+    print(flow_text(definition, state, progress, arguments.agent))
 
 
 def flow_approve(workspace, arguments):

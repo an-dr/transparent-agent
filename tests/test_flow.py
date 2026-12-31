@@ -118,17 +118,31 @@ class Flow(unittest.TestCase):
         self.assertIn("step Design", self.flow("go", "rethink"))
         self.assertIn("has not approved", self.flow("go", code=1))
 
+    def test_the_route_becomes_the_plan_and_must_be_known_before_building(self):
+        text = FLOW.replace('name = "Design"\n', 'name = "Design"\nplan = ["Look at the pictures"]\ncomplete_plan = true\n')
+        text = text.replace('name = "Make"\n', 'name = "Make"\nplan = ["[TBD: The pages.]"]\n')
+        self.definition.write_text(text, encoding="utf-8")
+        self.run_script("start", "--task", "Album", "--agent", "Tester")
+        said = self.flow("start", "--flow", "Careful")
+        self.assertIn("1. [current] Look at the pictures", said)
+        self.assertIn("2. [next] [TBD: The pages.]", said)
+        self.assertIn('update --next --agent "Tester"', said)
+        self.flow("approve", "fine")
+        self.assertIn("every part is known", self.flow("go", code=1))
+        self.run_script("update", "--plan", "Look at the pictures", "Page one", "Page two", "--agent", "Tester")
+        self.assertIn("step Make", self.flow("go"))
+
     def test_a_flow_adds_to_the_plan_and_never_replaces_it(self):
         self.run_script("start", "--task", "Album", "--agent", "Tester")
         self.assertIn("the plan has no current part", self.flow("start", "--flow", "Quick", code=1))
         self.run_script("update", "--plan", "Sort pictures", "Print", "--agent", "Tester")
-        self.assertIn("Plan: 1 of 2, Sort pictures", self.flow("start", "--flow", "Quick"))
+        self.assertIn("1. [current] Sort pictures", self.flow("start", "--flow", "Quick"))
         self.make_pages()
         self.run_script("update", "--next", "--agent", "Tester")
         self.run_script("update", "--next", "--agent", "Tester")
         self.assertIn("the plan has no current part", self.flow("go", code=1))
         self.run_script("update", "--plan", "Show it", "--agent", "Tester")
-        self.assertIn("Plan: 3 of 3, Show it", self.flow("go"))
+        self.assertIn("3. [current] Show it", self.flow("go"))
         plan = json.loads((self.folder / ".transparent-agent/progress.json").read_text(encoding="utf-8"))["plan"]
         self.assertEqual([part["name"] for part in plan], ["Sort pictures", "Print", "Show it"])
 

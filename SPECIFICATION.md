@@ -208,6 +208,8 @@ In `[[step]]`, one for each step, and at least one:
 | `instruction` | yes      | string          | what the agent does in this step, in one or more lines     |
 | `exits`       | no       | table           | other ways out: the name of each, and the step it leads to |
 | `check`       | no       | list of strings | checks that must pass before the agent goes on             |
+| `plan`        | no       | list of strings | what this step adds to the plan when the flow starts       |
+| `complete_plan` | no     | boolean         | `true` when the agent goes on only with no part left TBD   |
 
 ### Going through a flow
 
@@ -215,7 +217,8 @@ In `[[step]]`, one for each step, and at least one:
 - **An exit** leads to the step it names and needs neither approval nor checks, so it is for going back. One whose step the flow does not have is not offered.
 - **An approval** is in the person's own words, and counts for one visit of the step: coming back asks again.
 - **A check** is a name. `script` gets it as its only argument, runs in the workspace, and gets the state as JSON on standard input. Exit code 0 passes; any other refuses, with the printed text as the reason. A check that passes may print a JSON object, which is added to `data`.
-- **A flow adds to the progress file and replaces nothing in it.** The `plan` there holds the concrete parts of this work, such as "Draw the status bar", and the flow only the steps every work goes through, such as "Implement". A flow does not start or go to another step while the plan has no current part. It is finished only after the flow, unless the work is given up.
+- **The flow is the route, the `plan` is that route filled in.** The flow holds the steps every work goes through, such as "Implement". The `plan` in the progress file says what this work does in each, such as "Draw the status bar". When a flow with `plan` lines starts, they replace the parts of the plan that are not done, and finished parts stay. The agent replaces each `[TBD: ...]` with real steps as soon as it knows them, and cannot leave a step with `complete_plan` while one is left. A flow does not go to another step while the plan has no current part.
+- **The rest of the progress file is untouched**, such as questions and decisions. The work is finished only after the flow, unless it is given up.
 
 ### State of a flow
 

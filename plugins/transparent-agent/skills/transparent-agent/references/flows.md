@@ -43,9 +43,29 @@ All but the first take `--agent`. `flow` needs Python 3.11 or later, which reads
 - **`go` is refused** while the step waits for an approval, a check fails, or the work waits for the user.
 - **A named exit needs neither approval nor checks**, so use one to go back, never to go on.
 - **An approval counts once.** Whoever comes back to the step asks again.
-- **A flow comes on top of the plan.** The [progress file](rules.md) holds the concrete steps of this work, such as "Draw the status bar", and also questions (`wait`) and the agent's own choices (`decide`). The flow holds only its own steps. `flow start` and `go` are refused while the plan has no current part.
+- **A flow is the route, the [plan](#the-plan) is that route filled in.** The [progress file](rules.md) holds the concrete steps of this work, such as "Draw the status bar", and also questions (`wait`) and the agent's own choices (`decide`). The flow holds only its own steps. `go` is refused while the plan has no current part.
 - `finish` refuses while the flow is unfinished. Work that is given up ends with `finish --unfinished`.
 - `start --flow <other> --replace` changes to another flow, once the user agrees. It begins at the first step and keeps the notes.
+
+## The plan
+
+A flow's steps say in what order work goes. The plan says what this work does in each, in smaller steps, so it is always the longer of the two. A step declares what it adds to the plan:
+
+```toml
+[[step]]
+name = "Design"
+plan = ["[TBD: The pages of the album, once the pictures are seen.]"]
+instruction = "Propose the pages."
+
+[[step]]
+name = "Make"
+plan = ["[TBD: One part for each page, once the design is approved.]"]
+instruction = "Make the pages."
+```
+
+- `flow start` writes these lines into the plan, in the order of the steps.
+- The agent replaces each `[TBD: ...]` with real steps as soon as it knows them.
+- A step with `complete_plan = true` cannot be left while any part is still TBD. Put it on the last step before the building starts.
 
 ## All fields
 
@@ -80,6 +100,8 @@ In `[[step]]`, one for each step:
 | `instruction` | yes      | what the agent does, and which skill it uses when                                       |
 | `exits`       | no       | other ways out: `{<exit> = "<step>"}`; one to a step the flow does not have is left out |
 | `check`       | no       | checks that must pass before `go`                                                       |
+| `plan`        | no       | lines this step adds to the plan when the flow starts                                   |
+| `complete_plan` | no     | `true` when `go` waits until no part of the plan is TBD                                 |
 
 ## Several flows in one file
 
