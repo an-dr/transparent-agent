@@ -10,37 +10,53 @@ title: Feature branch
 
 flows:
   Feature:
-    approve: [Design, Review]
+    approve: [Review]
 
 steps:
-  - name: Design
-    plan: ["[TBD: The design, once the request and the code are read.]"]
-    outcome: A short design that names the files to change.
-    verify: Every point of the request is covered.
-    instruction: |
-      Read the code the request touches, then propose the change.
-      Ask what the request leaves open.
-
   - name: Branch
     plan: [Create the feature branch]
-    complete_plan: true
     gate_cmd:
       - linux: git branch --show-current | grep -q ^feature/
         macos: git branch --show-current | grep -q ^feature/
         windows: git branch --show-current | findstr /b feature/
     instruction: Create a branch named `feature/<topic>` and switch to it.
 
-  - name: Code
-    plan: ["[TBD: The changes, once the design is approved.]"]
-    instruction: Write the code and its tests, and commit.
+  - name: Draft PR
+    plan: [Open a draft pull request]
+    complete_plan: true
+    gate_cmd:
+      - linux: gh pr view --json isDraft --jq .isDraft | grep -q true
+        macos: gh pr view --json isDraft --jq .isDraft | grep -q true
+        windows: gh pr view --json isDraft --jq .isDraft | findstr true
+    instruction: Push the branch and open a draft pull request with `gh pr create --draft`.
+
+  - name: Implement
+    plan: ["[TBD: The changes, once the code is read.]"]
+    outcome: The feature and its tests, committed and pushed.
+    verify: The tests you wrote pass.
+    instruction: Write the code and its tests, commit, and push.
 
   - name: Review
     gate_cmd: [git diff --quiet HEAD]      # everything is committed
-    exits: {rework: Code}                  # another way out, back to an earlier step
+    exits: {rework: Implement}             # another way out, back to an earlier step
     instruction: Show the person the diff. Take `rework` when they want changes.
+
+  - name: Finalize PR
+    plan: [Finalize the pull request]
+    gate_cmd:
+      - linux: gh pr view --json isDraft --jq .isDraft | grep -q false
+        macos: gh pr view --json isDraft --jq .isDraft | grep -q false
+        windows: gh pr view --json isDraft --jq .isDraft | findstr false
+    instruction: Write the title and description, then run `gh pr ready`.
+
+  - name: Verify CI
+    plan: [Get CI green]
+    exits: {fix: Implement}
+    gate_cmd: [gh pr checks]               # fails until every check has passed
+    instruction: Wait for CI. Take `fix` when a check fails.
 ```
 
-That is a complete flow. The agent goes from step to step in this order. The user approves `Design` and `Review`, `rework` leads back, and each `gate_cmd` must pass before the agent goes on. Quote a value that starts with `[`, holds `: `, or is a word such as `yes`, `no`, or `on`.
+That is a complete flow. The agent goes from step to step in this order. The user approves `Review`, `rework` leads back, and each `gate_cmd` must pass before the agent goes on. Quote a value that starts with `[`, holds `: `, or is a word such as `yes`, `no`, or `on`.
 
 ## Use one
 
@@ -65,7 +81,7 @@ All but the first take `--agent`. The YAML is read by the PyYAML that comes with
 
 ## The plan
 
-A flow's steps say in what order work goes. The plan says what this work does in each, in smaller steps, so it is always the longer of the two. A step declares what it adds with `plan`, as `Design` and `Code` do above.
+A flow's steps say in what order work goes. The plan says what this work does in each, in smaller steps, so it is always the longer of the two. A step declares what it adds with `plan`, as `Branch` and `Implement` do above.
 
 - `flow start` writes these lines into the plan, in the order of the steps.
 - The agent replaces each `[TBD: ...]` with real steps as soon as it knows them.
@@ -117,9 +133,9 @@ Flows can share steps. Each lists the ones it uses and what the user approves:
 ```yaml
 flows:
   Feature:
-    approve: [Design, Review]
+    approve: [Review]
   Quick:
-    steps: [Branch, Code, Review]
+    steps: [Branch, Implement, Review]
     approve: [Review]
 ```
 

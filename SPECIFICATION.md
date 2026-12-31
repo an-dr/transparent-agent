@@ -149,45 +149,62 @@ title: Feature branch      # a heading for a person
 
 flows:
   Feature:                 # one flow: its steps, and those the person approves
-    approve: [Design, Review]
+    approve: [Review]
   Quick:                   # another flow over the same steps
-    steps: [Branch, Code, Review]
+    steps: [Branch, Implement, Review]
     approve: [Review]
 
 steps:
-  - name: Design
-    plan: ["[TBD: The design, once the request and the code are read.]"]
-    outcome: A short design that names the files to change.
-    verify: Every point of the request is covered.
-    instruction: |
-      Read the code the request touches, then propose the change.
-      Ask what the request leaves open.
-
   - name: Branch
     plan: [Create the feature branch]
-    complete_plan: true
     gate_cmd:
       - linux: git branch --show-current | grep -q ^feature/
         macos: git branch --show-current | grep -q ^feature/
         windows: git branch --show-current | findstr /b feature/
     instruction: Create a branch named `feature/<topic>` and switch to it.
 
-  - name: Code
-    plan: ["[TBD: The changes, once the design is approved.]"]
-    instruction: Write the code and its tests, and commit.
+  - name: Draft PR
+    plan: [Open a draft pull request]
+    complete_plan: true
+    gate_cmd:
+      - linux: gh pr view --json isDraft --jq .isDraft | grep -q true
+        macos: gh pr view --json isDraft --jq .isDraft | grep -q true
+        windows: gh pr view --json isDraft --jq .isDraft | findstr true
+    instruction: Push the branch and open a draft pull request with `gh pr create --draft`.
+
+  - name: Implement
+    plan: ["[TBD: The changes, once the code is read.]"]
+    outcome: The feature and its tests, committed and pushed.
+    verify: The tests you wrote pass.
+    instruction: Write the code and its tests, commit, and push.
 
   - name: Review
     gate_cmd: [git diff --quiet HEAD]      # everything is committed
-    exits: {rework: Code}                  # another way out, back to an earlier step
+    exits: {rework: Implement}             # another way out, back to an earlier step
     instruction: Show the person the diff. Take `rework` when they want changes.
+
+  - name: Finalize PR
+    plan: [Finalize the pull request]
+    gate_cmd:
+      - linux: gh pr view --json isDraft --jq .isDraft | grep -q false
+        macos: gh pr view --json isDraft --jq .isDraft | grep -q false
+        windows: gh pr view --json isDraft --jq .isDraft | findstr false
+    instruction: Write the title and description, then run `gh pr ready`.
+
+  - name: Verify CI
+    plan: [Get CI green]
+    exits: {fix: Implement}
+    gate_cmd: [gh pr checks]               # fails until every check has passed
+    instruction: Wait for CI. Take `fix` when a check fails.
 ```
 
 In `Feature`, the agent goes this way:
 
 ```text
-Design ──approved──▶ Branch ──on feature/──▶ Code ──▶ Review ──approved──▶ finished
-                                              ▲          │
-                                              └──rework──┘
+Branch ──▶ Draft PR ──▶ Implement ──▶ Review ──approved──▶ Finalize PR ──▶ Verify CI ──gh pr checks passes──▶ finished
+                           ▲            │                                     │
+                           ├───rework───┘                                     │
+                           └───────────────────────fix─────────────────────────┘
 ```
 
 ### Flow file
