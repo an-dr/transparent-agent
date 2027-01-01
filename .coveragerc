@@ -1,0 +1,5 @@
+[run]
+parallel = true
+patch = subprocess
+source = plugins/transparent-agent/skills/transparent-agent
+omit = */3rd-party/*

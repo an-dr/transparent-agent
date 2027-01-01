@@ -26,6 +26,7 @@ PROGRESS_VALID = {
             {"name": "Remove duplicates", "state": "next"},
         ],
         "step": "120 of 400 pictures",
+        "stepSince": "2026-12-15T16:10:00Z",
         "decisions": ["Copying instead of moving, so the originals stay"],
         "extensions": ["photo-sorter"],
     },
@@ -40,13 +41,21 @@ PROGRESS_VALID = {
         ],
     },
     "long task": {**MINIMAL, "task": "Sort every wallpaper by its colour. " * 50},
+    "screenshots": {
+        **MINIMAL,
+        "plan": [
+            {"name": "Sort", "state": "done", "screenshots": [".transparent-agent/screenshots/blue.png", "docs/a..b.png"]},
+            {"name": "Check", "state": "current", "screenshots": []},
+        ],
+    },
     "unknown field": {**MINIMAL, "somethingLater": [1]},
 }
 PROGRESS_INVALID = {
-    "later format": {**MINIMAL, "format": 2},
+    "later format": {**MINIMAL, "format": 3},
     "no task": {name: value for name, value in MINIMAL.items() if name != "task"},
     "two-line task": {**MINIMAL, "task": "Sort\nthen copy"},
     "local time": {**MINIMAL, "updatedAt": "2026-12-15T17:20:00+01:00"},
+    "step since local time": {**MINIMAL, "stepSince": "2026-12-15T17:20:00+01:00"},
     "unknown state": {**MINIMAL, "state": "sleeping"},
     "waiting for nothing": {**MINIMAL, "state": "waiting"},
     "working with questions": {**WAITING, "state": "working"},
@@ -56,6 +65,11 @@ PROGRESS_INVALID = {
         **MINIMAL,
         "plan": [{"name": "Read", "state": "current"}, {"name": "Sort", "state": "current"}],
     },
+    **{
+        f"screenshot at {path!r}": {**MINIMAL, "plan": [{"name": "Sort", "state": "done", "screenshots": [path]}]}
+        for path in ("../a.png", "docs/../../a.png", "/a.png", "C:/a.png", "docs\\a.png", "..", " ")
+    },
+    "screenshots as text": {**MINIMAL, "plan": [{"name": "Sort", "state": "done", "screenshots": "a.png"}]},
     "no conditions": {**MINIMAL, "doneWhen": []},
     "two-line condition": {**MINIMAL, "doneWhen": ["Sorted\nand copied"]},
     "decision without text": {**MINIMAL, "decisions": [{"at": "2026-12-15T16:30:00Z"}]},

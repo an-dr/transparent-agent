@@ -1,0 +1,818 @@
+{
+  "title": "an-dr agents workflow",
+  "keep": true,
+  "schemaVersion": 1,
+  "sections": {
+    "workflow": {
+      "schemaVersion": 1,
+      "flow": "Spec",
+      "phase": "HANDOVER",
+      "baseBranch": "dev",
+      "baseCommit": "c7941a3fab24fed4ff062bcd41906985cac619d2",
+      "featureBranch": "feature/github-requests",
+      "requirements": {
+        "goal": "Four open GitHub issues (#2-#5) ask for changes to the standard, the script and the viewer; it is not decided which of them to build, how, and which to leave out.",
+        "constraints": "Python standard library only; no product-specific parts in the standard; format stays 1, so existing 1.x readers keep working; specification, schema, script, skill, section and tests change together.",
+        "done": [
+          "Every point of issues 2-5 is built or declined with a reason",
+          "Starting new work never deletes an earlier record",
+          "The specification and skill keep the user's decisions out of decisions",
+          "Progress of running work cannot be written without the agent's name",
+          "Readers can see how long the current step has not changed",
+          "The test suite passes in CI"
+        ],
+        "outOfScope": "Changes in the agents and commits repositories (reported as follow-up work), tagging a release, and integration into dev."
+      },
+      "currentIncrementId": null,
+      "commitBaseline": null,
+      "increments": [
+        {
+          "id": "badfa12aebbf4d528efb0ca5def37e77",
+          "number": 1,
+          "status": "completed",
+          "scope": "Decisions, guesses, and placeholder steps",
+          "description": "Specification and skill say what belongs in decisions and how to write a step that is not decided yet"
+        },
+        {
+          "id": "1cfa35a543354b57936898d8f1a3e964",
+          "number": 2,
+          "status": "completed",
+          "scope": "Records of earlier work",
+          "description": "start moves displaced work to history; list, open, continue, and delete records; documented and tested"
+        },
+        {
+          "id": "1bc0b4f131b24722a189e918cc0bd475",
+          "number": 3,
+          "status": "completed",
+          "scope": "Screenshots of a step",
+          "description": "Optional screenshots on plan steps, kept through plan changes, history, and clear; documented and tested"
+        },
+        {
+          "id": "ccb8d571f1c34929b7b0aa7c95093b90",
+          "number": 4,
+          "status": "completed",
+          "scope": "Age of the current step",
+          "description": "stepSince is recorded and status, check, and the viewer show it; documented and tested"
+        },
+        {
+          "id": "d8863edbf8194c80bb768e11f783a147",
+          "number": 5,
+          "status": "completed",
+          "scope": "Stronger AGENTS.md section",
+          "description": "The section requires the skill and warns against committing; finish refuses an unfinished plan; documented and tested"
+        },
+        {
+          "id": "cd14e512207d4cc484dbe896e23418d1",
+          "number": 6,
+          "status": "completed",
+          "scope": "Agent name on every writing command",
+          "description": "Writing commands require --agent and report a handover; documented and tested"
+        },
+        {
+          "id": "23fdd29e2964406ea10a803b4c714e8a",
+          "number": 7,
+          "status": "completed",
+          "scope": "Guide for extensions",
+          "description": "Numbered rules, a guide, and a tested example extension; check finds a current step after finish"
+        },
+        {
+          "id": "b070a0e7844b48f493cb7ce99756defd",
+          "number": 8,
+          "status": "completed",
+          "scope": "Compatibility review of a skill",
+          "description": "Review instructions and a sample skill with planted contradictions"
+        },
+        {
+          "id": "123a360338c14f7ebe1ac3f3832ec79e",
+          "number": 9,
+          "status": "completed",
+          "scope": "Versions and changelog",
+          "description": "Standard 1.1.0 and skill 2.0.0 with their changelog entries"
+        }
+      ],
+      "requests": [
+        {
+          "id": "235ab138c4a4401aab08029bf1e2b731",
+          "number": 1,
+          "text": "#2: placeholder steps, screenshots, and a 'What I guessed' section"
+        },
+        {
+          "id": "593090de1ce748658e5db7f5bd720299",
+          "number": 2,
+          "text": "#3: keep finished progress when new work starts"
+        },
+        {
+          "id": "267c6f7a5e244277956a7036af67059e",
+          "number": 3,
+          "text": "#4: keep the user's decisions out of 'Decided on its own'"
+        },
+        {
+          "id": "b6b91a31e17b455f8f433b6ddd05723f",
+          "number": 4,
+          "text": "#5: keep the agent name and progress current in long or handed-over work"
+        },
+        {
+          "id": "7cd0d2fdd1034659a192492cde144f7f",
+          "number": 5,
+          "text": "Say for every issue what is better not implemented, and why"
+        }
+      ],
+      "questions": [],
+      "approvals": [
+        {
+          "gate": "design-approved",
+          "incrementId": null,
+          "note": "a",
+          "approvedAt": "2026-12-29T12:18:10.8598440Z"
+        },
+        {
+          "gate": "result-approved",
+          "incrementId": null,
+          "note": "push it and integrate into dev",
+          "approvedAt": "2026-12-29T15:20:33.4079870Z"
+        }
+      ],
+      "history": [
+        {
+          "at": "2026-12-29T11:50:48.3035990Z",
+          "action": "start",
+          "detail": "Started Spec workflow."
+        },
+        {
+          "at": "2026-12-29T11:50:51.5460870Z",
+          "action": "add-request",
+          "detail": "Recorded request 1: #2: placeholder steps, screenshots, and a 'What I guessed' section"
+        },
+        {
+          "at": "2026-12-29T11:50:53.3655110Z",
+          "action": "add-request",
+          "detail": "Recorded request 2: #3: keep finished progress when new work starts"
+        },
+        {
+          "at": "2026-12-29T11:50:55.1189020Z",
+          "action": "add-request",
+          "detail": "Recorded request 3: #4: keep the user's decisions out of 'Decided on its own'"
+        },
+        {
+          "at": "2026-12-29T11:50:56.7559740Z",
+          "action": "add-request",
+          "detail": "Recorded request 4: #5: keep the agent name and progress current in long or handed-over work"
+        },
+        {
+          "at": "2026-12-29T11:50:59.2672650Z",
+          "action": "add-request",
+          "detail": "Recorded request 5: Say for every issue what is better not implemented, and why"
+        },
+        {
+          "at": "2026-12-29T11:51:02.7944850Z",
+          "action": "set-requirement",
+          "detail": "Set done."
+        },
+        {
+          "at": "2026-12-29T11:51:08.6175190Z",
+          "action": "next-step",
+          "detail": "Finished step: Read the issues and the code they touch"
+        },
+        {
+          "at": "2026-12-29T11:52:08.4035140Z",
+          "action": "set-requirement",
+          "detail": "Set constraints."
+        },
+        {
+          "at": "2026-12-29T11:52:21.7464380Z",
+          "action": "set-requirement",
+          "detail": "Set outOfScope."
+        },
+        {
+          "at": "2026-12-29T11:52:28.7470400Z",
+          "action": "advance",
+          "detail": "Advanced from INTAKE to DESIGN."
+        },
+        {
+          "at": "2026-12-29T11:52:33.6201360Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's ownDecisions."
+        },
+        {
+          "at": "2026-12-29T11:53:59.9963660Z",
+          "action": "next-step",
+          "detail": "Finished step: Write the proposal: what to build and what to leave out"
+        },
+        {
+          "at": "2026-12-29T11:54:01.2126170Z",
+          "action": "present",
+          "detail": "Asked the user: Approve the design"
+        },
+        {
+          "at": "2026-12-29T11:54:02.3566210Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's next."
+        },
+        {
+          "at": "2026-12-29T11:59:44.4542730Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's decisions."
+        },
+        {
+          "at": "2026-12-29T11:59:51.3292070Z",
+          "action": "present",
+          "detail": "Asked the user: Approve the design"
+        },
+        {
+          "at": "2026-12-29T11:59:54.6179680Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's next."
+        },
+        {
+          "at": "2026-12-29T12:07:01.5306600Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's decisions."
+        },
+        {
+          "at": "2026-12-29T12:07:06.1491970Z",
+          "action": "present",
+          "detail": "Asked the user: Approve the design"
+        },
+        {
+          "at": "2026-12-29T12:07:07.3637250Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's next."
+        },
+        {
+          "at": "2026-12-29T12:09:32.3034570Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's decisions."
+        },
+        {
+          "at": "2026-12-29T12:09:37.1644080Z",
+          "action": "present",
+          "detail": "Asked the user: Approve the design"
+        },
+        {
+          "at": "2026-12-29T12:09:38.3061080Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's next."
+        },
+        {
+          "at": "2026-12-29T12:11:14.6114300Z",
+          "action": "present",
+          "detail": "Asked the user: Approve the design"
+        },
+        {
+          "at": "2026-12-29T12:15:19.9130040Z",
+          "action": "present",
+          "detail": "Asked the user: Approve the design"
+        },
+        {
+          "at": "2026-12-29T12:15:21.1422820Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's next."
+        },
+        {
+          "at": "2026-12-29T12:18:09.6789160Z",
+          "action": "present",
+          "detail": "Asked the user: Approve the design"
+        },
+        {
+          "at": "2026-12-29T12:18:10.8598440Z",
+          "action": "approve",
+          "detail": "Approved design-approved during DESIGN."
+        },
+        {
+          "at": "2026-12-29T12:18:12.0733480Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's decisions."
+        },
+        {
+          "at": "2026-12-29T12:18:13.9096170Z",
+          "action": "advance",
+          "detail": "Advanced from DESIGN to SPLIT."
+        },
+        {
+          "at": "2026-12-29T12:19:23.0228140Z",
+          "action": "add-increment",
+          "detail": "Inserted increment 1: Decisions, guesses, and placeholder steps"
+        },
+        {
+          "at": "2026-12-29T12:19:26.0187360Z",
+          "action": "add-increment",
+          "detail": "Inserted increment 2: Records of earlier work"
+        },
+        {
+          "at": "2026-12-29T12:19:28.2873490Z",
+          "action": "add-increment",
+          "detail": "Inserted increment 3: Screenshots of a step"
+        },
+        {
+          "at": "2026-12-29T12:19:30.9241520Z",
+          "action": "add-increment",
+          "detail": "Inserted increment 4: Age of the current step"
+        },
+        {
+          "at": "2026-12-29T12:19:34.0518130Z",
+          "action": "add-increment",
+          "detail": "Inserted increment 5: Stronger AGENTS.md section"
+        },
+        {
+          "at": "2026-12-29T12:19:37.4928430Z",
+          "action": "add-increment",
+          "detail": "Inserted increment 6: Agent name on every writing command"
+        },
+        {
+          "at": "2026-12-29T12:19:40.7594870Z",
+          "action": "add-increment",
+          "detail": "Inserted increment 7: Guide for extensions"
+        },
+        {
+          "at": "2026-12-29T12:19:44.0257300Z",
+          "action": "add-increment",
+          "detail": "Inserted increment 8: Compatibility review of a skill"
+        },
+        {
+          "at": "2026-12-29T12:19:47.0216140Z",
+          "action": "add-increment",
+          "detail": "Inserted increment 9: Versions and changelog"
+        },
+        {
+          "at": "2026-12-29T12:19:50.0487800Z",
+          "action": "advance",
+          "detail": "Advanced from SPLIT to BRANCH."
+        },
+        {
+          "at": "2026-12-29T12:20:10.1230350Z",
+          "action": "advance",
+          "detail": "Advanced from BRANCH to DOCS."
+        },
+        {
+          "at": "2026-12-29T12:20:30.8323080Z",
+          "action": "advance",
+          "detail": "Advanced from DOCS to BUILD."
+        },
+        {
+          "at": "2026-12-29T12:20:32.2834080Z",
+          "action": "advance",
+          "detail": "Advanced from BUILD to VERIFY."
+        },
+        {
+          "at": "2026-12-29T12:20:40.5096200Z",
+          "action": "advance",
+          "detail": "Advanced from VERIFY to COMMIT."
+        },
+        {
+          "at": "2026-12-29T12:20:43.3565170Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's done."
+        },
+        {
+          "at": "2026-12-29T12:21:49.0044070Z",
+          "action": "advance",
+          "detail": "Advanced from COMMIT to BUILD."
+        },
+        {
+          "at": "2026-12-29T12:22:58.5672620Z",
+          "action": "advance",
+          "detail": "Advanced from BUILD to VERIFY."
+        },
+        {
+          "at": "2026-12-29T12:22:59.6944640Z",
+          "action": "advance",
+          "detail": "Advanced from VERIFY to COMMIT."
+        },
+        {
+          "at": "2026-12-29T12:23:03.0242830Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's done."
+        },
+        {
+          "at": "2026-12-29T12:23:07.4809990Z",
+          "action": "advance",
+          "detail": "Advanced from COMMIT to BUILD."
+        },
+        {
+          "at": "2026-12-29T12:24:20.7909920Z",
+          "action": "advance",
+          "detail": "Advanced from BUILD to VERIFY."
+        },
+        {
+          "at": "2026-12-29T12:24:22.1250380Z",
+          "action": "advance",
+          "detail": "Advanced from VERIFY to COMMIT."
+        },
+        {
+          "at": "2026-12-29T12:24:24.5611420Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's done."
+        },
+        {
+          "at": "2026-12-29T12:24:29.1036050Z",
+          "action": "advance",
+          "detail": "Advanced from COMMIT to BUILD."
+        },
+        {
+          "at": "2026-12-29T12:25:19.8372900Z",
+          "action": "advance",
+          "detail": "Advanced from BUILD to VERIFY."
+        },
+        {
+          "at": "2026-12-29T12:25:21.3801670Z",
+          "action": "advance",
+          "detail": "Advanced from VERIFY to COMMIT."
+        },
+        {
+          "at": "2026-12-29T12:25:24.2638210Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's done."
+        },
+        {
+          "at": "2026-12-29T12:25:29.4059130Z",
+          "action": "advance",
+          "detail": "Advanced from COMMIT to BUILD."
+        },
+        {
+          "at": "2026-12-29T12:26:11.4508840Z",
+          "action": "advance",
+          "detail": "Advanced from BUILD to VERIFY."
+        },
+        {
+          "at": "2026-12-29T12:26:12.7988890Z",
+          "action": "advance",
+          "detail": "Advanced from VERIFY to COMMIT."
+        },
+        {
+          "at": "2026-12-29T12:26:15.5464080Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's done."
+        },
+        {
+          "at": "2026-12-29T12:26:20.5968780Z",
+          "action": "advance",
+          "detail": "Advanced from COMMIT to BUILD."
+        },
+        {
+          "at": "2026-12-29T12:27:59.2947510Z",
+          "action": "advance",
+          "detail": "Advanced from BUILD to VERIFY."
+        },
+        {
+          "at": "2026-12-29T12:28:00.9911880Z",
+          "action": "advance",
+          "detail": "Advanced from VERIFY to COMMIT."
+        },
+        {
+          "at": "2026-12-29T12:28:04.1690560Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's done."
+        },
+        {
+          "at": "2026-12-29T12:28:09.2536840Z",
+          "action": "advance",
+          "detail": "Advanced from COMMIT to BUILD."
+        },
+        {
+          "at": "2026-12-29T12:28:58.3562210Z",
+          "action": "advance",
+          "detail": "Advanced from BUILD to VERIFY."
+        },
+        {
+          "at": "2026-12-29T12:28:59.7773690Z",
+          "action": "advance",
+          "detail": "Advanced from VERIFY to COMMIT."
+        },
+        {
+          "at": "2026-12-29T12:29:02.7815480Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's done."
+        },
+        {
+          "at": "2026-12-29T12:29:07.5707680Z",
+          "action": "advance",
+          "detail": "Advanced from COMMIT to BUILD."
+        },
+        {
+          "at": "2026-12-29T12:29:30.5418150Z",
+          "action": "advance",
+          "detail": "Advanced from BUILD to VERIFY."
+        },
+        {
+          "at": "2026-12-29T12:29:32.1585830Z",
+          "action": "advance",
+          "detail": "Advanced from VERIFY to COMMIT."
+        },
+        {
+          "at": "2026-12-29T12:29:34.9095160Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's done."
+        },
+        {
+          "at": "2026-12-29T12:29:39.7880400Z",
+          "action": "advance",
+          "detail": "Advanced from COMMIT to BUILD."
+        },
+        {
+          "at": "2026-12-29T12:30:30.6167440Z",
+          "action": "advance",
+          "detail": "Advanced from BUILD to VERIFY."
+        },
+        {
+          "at": "2026-12-29T12:30:32.1641810Z",
+          "action": "advance",
+          "detail": "Advanced from VERIFY to COMMIT."
+        },
+        {
+          "at": "2026-12-29T12:30:35.0070070Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's done."
+        },
+        {
+          "at": "2026-12-29T12:30:39.6271750Z",
+          "action": "advance",
+          "detail": "Advanced from COMMIT to SUMMARY."
+        },
+        {
+          "at": "2026-12-29T12:32:51.1616850Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's next."
+        },
+        {
+          "at": "2026-12-29T12:32:52.3031910Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's files."
+        },
+        {
+          "at": "2026-12-29T12:32:53.6948020Z",
+          "action": "present",
+          "detail": "Asked the user: Approve the result"
+        },
+        {
+          "at": "2026-12-29T15:02:58.9514700Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's next."
+        },
+        {
+          "at": "2026-12-29T15:03:00.9685680Z",
+          "action": "present",
+          "detail": "Asked the user: Approve the result"
+        },
+        {
+          "at": "2026-12-29T15:17:20.2975310Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's done."
+        },
+        {
+          "at": "2026-12-29T15:17:21.8568910Z",
+          "action": "set-handoff",
+          "detail": "Updated the handoff's decisions."
+        },
+        {
+          "at": "2026-12-29T15:17:23.0937100Z",
+          "action": "present",
+          "detail": "Asked the user: Approve the result"
+        },
+        {
+          "at": "2026-12-29T15:20:33.4079870Z",
+          "action": "approve",
+          "detail": "Approved result-approved during SUMMARY."
+        },
+        {
+          "at": "2026-12-29T15:20:36.5804500Z",
+          "action": "advance",
+          "detail": "Advanced from SUMMARY to HANDOVER."
+        },
+        {
+          "at": "2026-12-29T15:20:42.9685420Z",
+          "action": "finish",
+          "detail": "Handed over; ready to merge."
+        }
+      ],
+      "handoff": {
+        "ownDecisions": [
+          "Moved the finished 2026-12-18 progress record to .tmp-ai-gen/other instead of deleting it, because the flow cannot report beside it",
+          "Created feature/github-requests before the design is approved, because the request names it"
+        ],
+        "next": [
+          "The user approves the result, with the nine slop findings fixed",
+          "Hand over the branch"
+        ],
+        "decisions": [
+          "transparent-agent must work well alone for everybody; agents only expands it",
+          "Guide and example of a reliable extension, in the existing skill",
+          "Optional screenshots, listed under a plan step, never forced",
+          "Compatibility review of a skill, only on the user's request",
+          "AGENTS.md section enforces the skill, carries a do-not-commit comment; extensions replace how, not what",
+          "No remind command",
+          "The version of the standard is 0.10.0"
+        ],
+        "done": [
+          "docs: keep the user's decisions out of the agent's list|feat: keep earlier work when new work starts|feat: let a plan step carry screenshots|feat: show how long the current step has not changed|feat!: keep the reporting rules in reach until the plan is done|feat!: require the agent's name on every command that writes|feat: add a guide and an example for reliable extensions|feat: review on request whether a skill contradicts the standard|chore: set the standard to 0.10.0 and the skill to 2.0.0"
+        ],
+        "files": [
+          "https://github.com/an-dr/transparent-agent/pull/6"
+        ]
+      },
+      "notebook": [],
+      "plan": [
+        {
+          "name": "Read the issues and the code they touch",
+          "state": "done"
+        },
+        {
+          "name": "Agree on the request",
+          "stage": "request",
+          "state": "done"
+        },
+        {
+          "name": "Write the proposal: what to build and what to leave out",
+          "state": "done"
+        },
+        {
+          "name": "Design the solution and get it approved",
+          "stage": "design",
+          "state": "done"
+        },
+        {
+          "name": "Split the work into build iterations",
+          "stage": "split",
+          "state": "done"
+        },
+        {
+          "name": "Decisions, guesses, and placeholder steps: Specification and skill say what belongs in decisions and how to write a step that is not decided yet",
+          "incrementId": "badfa12aebbf4d528efb0ca5def37e77",
+          "state": "done"
+        },
+        {
+          "name": "Records of earlier work: start moves displaced work to history; list, open, continue, and delete records; documented and tested",
+          "incrementId": "1cfa35a543354b57936898d8f1a3e964",
+          "state": "done"
+        },
+        {
+          "name": "Screenshots of a step: Optional screenshots on plan steps, kept through plan changes, history, and clear; documented and tested",
+          "incrementId": "1bc0b4f131b24722a189e918cc0bd475",
+          "state": "done"
+        },
+        {
+          "name": "Age of the current step: stepSince is recorded and status, check, and the viewer show it; documented and tested",
+          "incrementId": "ccb8d571f1c34929b7b0aa7c95093b90",
+          "state": "done"
+        },
+        {
+          "name": "Stronger AGENTS.md section: The section requires the skill and warns against committing; finish refuses an unfinished plan; documented and tested",
+          "incrementId": "d8863edbf8194c80bb768e11f783a147",
+          "state": "done"
+        },
+        {
+          "name": "Agent name on every writing command: Writing commands require --agent and report a handover; documented and tested",
+          "incrementId": "cd14e512207d4cc484dbe896e23418d1",
+          "state": "done"
+        },
+        {
+          "name": "Guide for extensions: Numbered rules, a guide, and a tested example extension; check finds a current step after finish",
+          "incrementId": "23fdd29e2964406ea10a803b4c714e8a",
+          "state": "done"
+        },
+        {
+          "name": "Compatibility review of a skill: Review instructions and a sample skill with planted contradictions",
+          "incrementId": "b070a0e7844b48f493cb7ce99756defd",
+          "state": "done"
+        },
+        {
+          "name": "Versions and changelog: Standard 1.1.0 and skill 2.0.0 with their changelog entries",
+          "incrementId": "123a360338c14f7ebe1ac3f3832ec79e",
+          "state": "done"
+        },
+        {
+          "name": "Request the final approval",
+          "stage": "approval",
+          "state": "done"
+        },
+        {
+          "name": "Clean up and hand over the work",
+          "stage": "handover",
+          "state": "done"
+        }
+      ],
+      "presented": false,
+      "proposalReport": ".tmp-ai-gen/change-proposal/change-proposal-2026-12-29_12-52.html",
+      "finishedAt": "2026-12-29T15:20:42.9674400Z",
+      "createdAt": "2026-12-29T11:50:48.1720110Z",
+      "updatedAt": "2026-12-29T15:20:42.9685420Z"
+    }
+  },
+  "items": [
+    {
+      "kind": "flow",
+      "label": "Vibe",
+      "steps": [
+        {
+          "name": "Branch",
+          "state": "done"
+        },
+        {
+          "name": "Implement",
+          "state": "done"
+        },
+        {
+          "name": "Verify",
+          "state": "done"
+        },
+        {
+          "name": "Commit",
+          "state": "current"
+        },
+        {
+          "name": "Approval",
+          "state": "next"
+        },
+        {
+          "name": "Handover",
+          "state": "next"
+        }
+      ]
+    },
+    {
+      "label": "Branch",
+      "text": "dev force-pushed to origin with the state commit; draft PR into main opened"
+    },
+    {
+      "label": "Implement",
+      "text": "Review findings fixed and success/fail targets built; 76 tests pass"
+    },
+    {
+      "label": "Verify",
+      "text": "76 tests, agents suites 9 of 9, weakening check clean"
+    }
+  ],
+  "flow": {
+    "name": "Vibe",
+    "step": "Commit",
+    "data": {
+      "base": "main",
+      "baseline": "c14de8bc8128e75f34b375d4942d1fd1f9aa5cb9"
+    },
+    "log": [
+      {
+        "at": "2027-01-01T20:38:10Z",
+        "agent": "Claude Code",
+        "step": "Branch",
+        "event": "start",
+        "text": "Vibe"
+      },
+      {
+        "at": "2027-01-01T20:38:33Z",
+        "agent": "Claude Code",
+        "step": "Branch",
+        "event": "result",
+        "text": "dev force-pushed to origin with the state commit; draft PR into main opened"
+      },
+      {
+        "at": "2027-01-01T20:38:33Z",
+        "agent": "Claude Code",
+        "step": "Branch",
+        "event": "go",
+        "text": "Implement"
+      },
+      {
+        "at": "2027-01-01T20:50:05Z",
+        "agent": "Claude Code",
+        "step": "Implement",
+        "event": "note",
+        "text": "handoff: review fixes are in the working tree of transparent-agent dev, 75 tests pass, uncommitted; agents flow.yaml rename is uncommitted and awaits approval; open: redesign of flow transitions with the user (_NEXT_, _RETURN_, _SELF_, per-iteration steps)"
+      },
+      {
+        "at": "2027-01-01T21:12:59Z",
+        "agent": "Claude Code",
+        "step": "Implement",
+        "event": "result",
+        "text": "Review findings fixed and success/fail targets built; 76 tests pass"
+      },
+      {
+        "at": "2027-01-01T21:12:59Z",
+        "agent": "Claude Code",
+        "step": "Implement",
+        "event": "go",
+        "text": "Verify"
+      },
+      {
+        "at": "2027-01-01T21:13:09Z",
+        "agent": "Claude Code",
+        "step": "Verify",
+        "event": "result",
+        "text": "76 tests, agents suites 9 of 9, weakening check clean"
+      },
+      {
+        "at": "2027-01-01T21:13:09Z",
+        "agent": "Claude Code",
+        "step": "Verify",
+        "event": "go",
+        "text": "Commit"
+      },
+      {
+        "at": "2027-01-01T21:13:13Z",
+        "agent": "Claude Code",
+        "step": "Commit",
+        "event": "note",
+        "text": "handoff: fixes committed as c14de8b on dev; agents flow.yaml change awaits approval; next: CI result, then the user's approval"
+      }
+    ],
+    "enteredAt": "2027-01-01T21:13:09Z"
+  }
+}

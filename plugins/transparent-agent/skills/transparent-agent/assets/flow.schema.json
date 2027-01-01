@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/an-dr/transparent-agent/main/plugins/transparent-agent/skills/transparent-agent/assets/flow.schema.json",
+  "title": "Transparent Agent flow",
+  "description": "A workflow as a YAML file: the flows, and the steps they go through.",
+  "type": "object",
+  "required": [
+    "name",
+    "title",
+    "flows",
+    "steps"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "description": "Names the state file, progress.<name>.json, in lowercase letters, digits, and hyphens.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "title": {
+      "description": "A heading for a person.",
+      "$ref": "#/$defs/line"
+    },
+    "keep": {
+      "description": "Whether the state outlives the work.",
+      "type": "boolean"
+    },
+    "flows": {
+      "description": "One table for each flow, by its name.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/flow"
+      }
+    },
+    "steps": {
+      "description": "Every step, each used by one flow or more.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    }
+  },
+  "$defs": {
+    "flow": {
+      "type": "object",
+      "required": [
+        "steps"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "description": "Its steps, in order.",
+          "$ref": "#/$defs/names"
+        },
+        "approve": {
+          "description": "The steps whose result the user approves.",
+          "$ref": "#/$defs/names"
+        },
+        "verify_cmd": {
+          "description": "Commands that must pass before it starts.",
+          "$ref": "#/$defs/commands"
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "name",
+        "instruction"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/line"
+        },
+        "instruction": {
+          "description": "What the agent does in this step.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "plan_entries": {
+          "description": "Plan entries this step adds when the flow starts; an entry may be a string or an object with name and need_clarification.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/line"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "$ref": "#/$defs/line"
+                  },
+                  "need_clarification": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "require_clarified_plan": {
+          "description": "When true, `go` is refused while any unfinished plan entry has needClarification set.",
+          "type": "boolean"
+        },
+        "outcome": {
+          "description": "What must exist when the step is done. `go` then needs --result.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "verify_cmd": {
+          "description": "Commands run before the next step; each must exit with 0.",
+          "$ref": "#/$defs/commands"
+        },
+        "verify_agent": {
+          "description": "How the agent confirms the outcome.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "on_success": {
+          "description": "Where `go` leads. Default: _NEXT_. A step, or _NEXT_, _RETURN_ (where it was come from), _SELF_, _USER_INPUT_, _AGENT_INPUT_, or _END_.",
+          "$ref": "#/$defs/line"
+        },
+        "on_fail": {
+          "description": "Where a failed verification leads. Default: _SELF_. A step, or _NEXT_, _RETURN_ (where it was come from), _SELF_, _USER_INPUT_, _AGENT_INPUT_, or _END_.",
+          "$ref": "#/$defs/line"
+        }
+      }
+    },
+    "names": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/line"
+      }
+    },
+    "line": {
+      "type": "string",
+      "pattern": "^[^\\n]*\\S[^\\n]*$"
+    },
+    "commands": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/line"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "linux": {
+                "$ref": "#/$defs/line"
+              },
+              "windows": {
+                "$ref": "#/$defs/line"
+              },
+              "macos": {
+                "$ref": "#/$defs/line"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

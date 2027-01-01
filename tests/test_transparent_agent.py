@@ -6,6 +6,7 @@ Run with `python -m unittest discover -s tests`.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -15,8 +16,23 @@ from pathlib import Path
 
 import cases
 
+from environment import isolated
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "plugins/transparent-agent/skills/transparent-agent/scripts/transparent_agent.py"
+
+
+# The commands that write progress, each with what it needs besides the agent's name.
+NAMED = {
+    "start": ["--task", "Other", "--replace"],
+    "update": ["--step", "Now"],
+    "wait": ["Which?"],
+    "decide": ["Copy"],
+    "extend": ["mine", "--title", "Mine"],
+    "screenshot": ["a.png"],
+    "take-over": [],
+    "finish": [],
+}
 
 
 class TransparentAgent(unittest.TestCase):
@@ -26,10 +42,11 @@ class TransparentAgent(unittest.TestCase):
         self.folder = Path(folder.name).resolve()
         self.progress = self.folder / ".transparent-agent/progress.json"
         self.agents = self.folder / "AGENTS.md"
-        # The temporary folder must not count as part of a repository around it.
-        self.environment = {**os.environ, "GIT_CEILING_DIRECTORIES": str(self.folder.parent)}
+        self.environment = isolated(self.folder)
 
-    def run_script(self, *arguments, code=0):
+    def run_script(self, *arguments, code=0, agent="Tester"):
+        if arguments[0] in NAMED and "--agent" not in arguments and agent is not None:
+            arguments = (*arguments, "--agent", agent)
         done = subprocess.run(
             [sys.executable, str(SCRIPT), *arguments],
             cwd=self.folder,
@@ -41,7 +58,7 @@ class TransparentAgent(unittest.TestCase):
         return done.stdout + done.stderr
 
     def git(self, *arguments):
-        subprocess.run(["git", *arguments], cwd=self.folder, check=True, capture_output=True)
+        subprocess.run(["git", *arguments], cwd=self.folder, env=self.environment, check=True, capture_output=True)
 
     def read(self):
         return json.loads(self.progress.read_text(encoding="utf-8"))
@@ -78,6 +95,7 @@ class TransparentAgent(unittest.TestCase):
             self.states(), {"Read": "done", "Sort again": "current", "Report": "next"}
         )
         self.run_script("update", "--next")
+        self.assertTrue(self.agents.exists())
         self.run_script("update", "--next")
         self.assertIn("no part left", self.run_script("update", "--next", code=1))
 
@@ -90,7 +108,6 @@ class TransparentAgent(unittest.TestCase):
         self.assertIn("finished at", self.run_script("status"))
         self.assertIn("No problems", self.run_script("check"))
         self.assertIn("finished", self.run_script("update", "--next", code=1))
-        self.assertIn("clear", self.run_script("start", "--task", "Other", code=1))
         self.run_script("clear")
         self.assertFalse(self.progress.parent.exists())
         self.assertIn("No work", self.run_script("status"))
@@ -112,6 +129,405 @@ class TransparentAgent(unittest.TestCase):
         self.run_script("finish")
         self.run_script("start", "--task", "New", "--replace")
         self.assertEqual(self.read()["task"], "New")
+
+    def records(self):
+        folder = self.progress.parent / "history"
+        return sorted(folder.iterdir()) if folder.exists() else []
+
+    def age(self, **fields):
+        old = {**self.read(), "updatedAt": "2020-01-01T00:00:00Z", **fields}
+        self.progress.write_text(json.dumps(old), encoding="utf-8")
+
+    def test_new_work_keeps_the_earlier_record_unchanged(self):
+        self.run_script("start", "--task", "Finished", "--plan", "A")
+        self.run_script("extend", "shown", "--title", "Shown")
+        self.run_script("extend", "state", "--title", "State")
+        self.extension("state").write_text('{"title": "State", "keep": true}', encoding="utf-8")
+        self.run_script("finish")
+        kept = {path.name: path.read_bytes() for path in (self.progress, self.extension("shown"))}
+        self.run_script("start", "--task", "Stale")
+        self.assertEqual(
+            {path.name: path.read_bytes() for path in self.records()[0].iterdir()}, kept
+        )
+        self.assertEqual(self.read()["extensions"], ["state"])
+        self.assertFalse(self.extension("shown").exists())
+        self.age()
+        self.run_script("start", "--task", "Replaced")
+        self.run_script("start", "--task", "Refused", code=1)
+        self.run_script("start", "--task", "Now", "--replace")
+        listed = self.run_script("history")
+        self.assertEqual(len(self.records()), 3)
+        lines = listed.splitlines()
+        self.assertEqual([word in line for word, line in zip(("Replaced", "Stale", "Finished"), lines)], [True] * 3)
+        self.assertIn("No problems", self.run_script("check"))
+
+    def test_a_refused_start_moves_nothing(self):
+        self.run_script("start", "--task", "First")
+        self.run_script("finish")
+        before = self.progress.read_bytes()
+        self.run_script("start", "--task", "two\nlines", code=1)
+        self.run_script("start", "--task", "Second", "--status", "Testing", code=1)
+        self.assertEqual((self.progress.read_bytes(), self.records()), (before, []))
+
+    def test_an_unreadable_record_is_kept_and_listed(self):
+        self.run_script("start", "--task", "First")
+        self.progress.write_text('{"format": 1, "task": 3}', encoding="utf-8")
+        self.run_script("start", "--task", "Second", code=1)
+        self.run_script("start", "--task", "Second", "--replace")
+        self.assertIn("cannot be read", self.run_script("history"))
+        name = self.records()[0].name
+        self.run_script("finish")
+        self.assertIn("cannot be taken over", self.run_script("take-over", "--agent", "B", "--record", name, code=1))
+        self.assertEqual(self.read()["task"], "Second")
+
+    def test_a_record_is_never_running_and_never_guessed(self):
+        old = {"format": 1, "task": "Old", "state": "working", "updatedAt": "2026-01-02T03:04:05Z"}
+        files = {
+            "2026-01-02T03-04-05Z": old,
+            "2026-01-02T03-04-06Z": {**old, "state": "waiting", "waitingFor": ["Which?"]},
+            "2026-01-02T03-04-07Z": {**old, "format": 3},
+            "backup": old,
+        }
+        for name, progress in files.items():
+            folder = self.progress.parent / "history" / name
+            folder.mkdir(parents=True)
+            (folder / "progress.json").write_text(json.dumps(progress), encoding="utf-8")
+        unfinished = "Old; not finished, last updated at 2026-01-02T03:04:05Z"
+        self.assertEqual(
+            [line.split("  ", 1)[1] for line in self.run_script("history").splitlines()],
+            ["cannot be read", unfinished, unfinished],
+        )
+        self.run_script("start", "--task", "New")
+        self.assertIn("Earlier work kept: 3 in", self.run_script("view", "--once"))
+
+    def test_a_record_is_shown_continued_and_deleted(self):
+        self.assertIn("no earlier work", self.run_script("history"))
+        self.run_script("start", "--task", "First", "--plan", "A", "B")
+        self.run_script("decide", "Chose A first")
+        self.run_script("extend", "shown", "--title", "Shown")
+        self.run_script("finish", "--unfinished")
+        self.run_script("start", "--task", "Second")
+        name = self.records()[0].name
+        self.assertIn("First", self.run_script("view", "--once", "--record", name))
+        self.assertIn("Earlier work: 1 record(s)", self.run_script("status"))
+        record_status = self.run_script("status", "--record", name)
+        self.assertIn("First", record_status)
+        self.assertIn("[next] A", record_status)
+        self.assertIn("Decided: Chose A first", record_status)
+        self.run_script("status", "--record", "2099-01-01T00-00-00Z", code=1)
+        self.assertIn("Earlier work kept: 1", self.run_script("view", "--once"))
+        self.assertIn("other work is running", self.run_script("take-over", "--agent", "B", "--record", name, code=1))
+        self.run_script("finish")
+        self.run_script("take-over", "--agent", "B", "--record", name)
+        work = self.read()
+        self.assertEqual((work["task"], work["state"], work["agent"]), ("First", "working", "B"))
+        self.assertEqual(work["extensions"], ["shown"])
+        self.assertIn("No problems", self.run_script("check"))
+        self.assertEqual(len(self.records()), 1)
+        self.run_script("clear", code=1)
+        for wrong in ("..", "../..", ".", "", name):
+            self.assertIn("no earlier work named", self.run_script("clear", "--record", wrong, code=1))
+        self.run_script("clear", "--record", self.records()[0].name)
+        self.assertFalse((self.progress.parent / "history").exists())
+        self.assertEqual(self.read()["task"], "First")
+
+    def test_a_kept_extension_is_not_overwritten_by_a_record(self):
+        self.run_script("start", "--task", "First")
+        self.run_script("extend", "mine", "--title", "Old")
+        self.run_script("start", "--task", "Second", "--replace")
+        self.extension("mine").write_text('{"title": "New", "keep": true}', encoding="utf-8")
+        self.run_script("finish")
+        name = self.records()[0].name
+        self.run_script("take-over", "--agent", "B", "--record", name, code=1)
+        self.assertEqual((self.read()["task"], len(self.records())), ("Second", 1))
+        self.assertIn("New", self.extension("mine").read_text("utf-8"))
+
+    def test_only_a_change_of_the_step_resets_its_age(self):
+        old, stamp = "2026-01-01T00:00:00Z", r"^20\d\d-"
+        self.run_script("start", "--task", "Work")
+        self.assertNotIn("stepSince", self.read())
+        self.run_script("update", "--plan", "A", "B", "C", "--status", "Design", "--step", "One")
+        self.assertRegex(self.read()["stepSince"], stamp)
+        same = ["update", "--done", "--plan", "A", "B", "C", "--status", "Design", "--step", "One"]
+        for change, resets in (
+            (same, False),
+            (["decide", "Copy"], False),
+            (["update", "--task", "Renamed"], False),
+            (["take-over", "--agent", "B"], False),
+            (["update", "--step", "Two"], True),
+            (["update", "--status", "Testing"], True),
+            (["update", "--next"], True),
+            (["update", "--done", "A", "--plan", "C"], True),
+        ):
+            self.progress.write_text(json.dumps({**self.read(), "stepSince": old}), encoding="utf-8")
+            self.run_script(*change)
+            with self.subTest(change):
+                self.assertEqual(self.read()["stepSince"] != old, resets)
+        self.progress.write_text(json.dumps({**self.read(), "stepSince": old}), encoding="utf-8")
+        for shown in ("status", "check"):
+            self.assertRegex(self.run_script(shown), r"same step for \d+ min")
+        self.assertRegex(self.run_script("view", "--once"), r"Same step for \d+ min")
+        self.run_script("wait", "Which?")
+        self.assertNotIn("same step", self.run_script("status"))
+        self.run_script("update")
+        self.assertNotEqual(self.read()["stepSince"], old)
+        self.assertNotIn("same step", self.run_script("status"))
+        self.run_script("finish")
+        self.assertNotIn("stepSince", self.read())
+
+    def test_a_step_from_before_its_age_was_kept_counts_from_the_last_write(self):
+        self.run_script("start", "--task", "Work", "--plan", "A")
+        work = {**self.read(), "updatedAt": "2026-01-01T00:00:00Z"}
+        del work["stepSince"]
+        self.progress.write_text(json.dumps(work), encoding="utf-8")
+        self.run_script("update")
+        self.assertEqual(self.read()["stepSince"], work["updatedAt"])
+
+    def test_finish_refuses_while_the_plan_is_not_done(self):
+        self.run_script("start", "--task", "Work", "--plan", "A", "B", "C", "--status", "Testing")
+        before = (self.progress.read_bytes(), self.agents.read_bytes())
+        self.assertIn("left: B; C", self.run_script("finish", code=1))
+        self.assertEqual((self.progress.read_bytes(), self.agents.read_bytes()), before)
+        self.run_script("finish", "--unfinished")
+        self.assertEqual(self.states(), {"A": "next", "B": "next", "C": "next"})
+        self.assertEqual(self.read()["state"], "finished")
+        self.assertFalse(self.agents.exists())
+        self.assertIn("No problems", self.run_script("check"))
+        self.run_script("finish")
+
+        self.run_script("take-over", "--agent", "B")
+        self.assertIn("must report it", self.agents.read_text("utf-8"))
+        self.run_script("update", "--next")
+        self.assertEqual(self.states(), {"A": "current", "B": "next", "C": "next"})
+        self.run_script("update", "--plan", "A")
+        self.run_script("finish")
+        self.assertEqual(self.states(), {"A": "done"})
+        self.run_script("take-over", "--agent", "B", "--no-section")
+        self.assertFalse(self.agents.exists())
+
+    def test_the_search_in_the_readme_finds_a_staged_section(self):
+        command = shlex.split(re.search(r"^if (git grep.*); then exit 1; fi$", read("README.md"), re.M).group(1))
+        self.git("init", "-q")
+        self.run_script("start", "--task", "Work")
+
+        def search():
+            return subprocess.run(command, cwd=self.folder, capture_output=True, encoding="utf-8").stdout.split()
+
+        self.assertEqual(search(), [])
+        (self.folder / "inner").mkdir()
+        (self.folder / "inner/AGENTS.md").write_bytes(self.agents.read_bytes())
+        self.git("add", ".")
+        self.assertEqual(search(), ["AGENTS.md", "inner/AGENTS.md"])
+
+    def test_no_progress_is_written_without_the_name_of_the_agent(self):
+        self.run_script("start", "--task", "Work", "--plan", "A", agent="Secret Name")
+        self.picture("a.png")
+        before = self.progress.read_bytes()
+        for command, needed in NAMED.items():
+            for unnamed in ([], ["--agent", " "]):
+                with self.subTest(command, unnamed=unnamed):
+                    said = self.run_script(command, *needed, *unnamed, code=1, agent=None)
+                    self.assertIn("--agent", said)
+                    self.assertNotIn("Secret Name", said)
+                    self.assertEqual(self.progress.read_bytes(), before)
+
+    def test_a_new_name_is_a_handover(self):
+        self.picture("a.png")
+        for command in ("update", "wait", "decide", "extend", "screenshot", "finish"):
+            with self.subTest(command):
+                self.run_script("start", "--task", "Work", "--plan", "A", "--replace", agent="First")
+                self.run_script("extend", "mine", "--title", "Mine", agent="First")
+                said = self.run_script(command, *NAMED[command], agent="Second")
+                self.assertIn("Second goes on with the work of First.", said)
+                self.assertEqual(self.read()["agent"], "Second")
+        self.run_script("take-over", agent="Third")
+        self.run_script("decide", "Copy", agent="Fourth")
+        self.assertEqual(self.read()["decisions"][-1]["agent"], "Fourth")
+        self.assertNotIn("goes on", self.run_script("update", agent="Fourth"))
+        self.run_script("update", "--status", "x" * 40, code=1, agent="Fifth")
+        self.assertEqual(self.read()["agent"], "Fourth")
+
+    def test_a_finished_work_has_no_current_stage_in_an_extension(self):
+        self.run_script("start", "--task", "Work")
+        flow = [{"kind": "flow", "steps": [{"name": "Build", "state": "current"}]}, "a line"]
+        self.run_script("extend", "mine", "--title", "Mine", "--items-json", json.dumps(flow))
+        self.assertIn("No problems", self.run_script("check"))
+        self.run_script("finish")
+        self.assertIn("progress.mine.json shows a current step", self.run_script("check", code=1))
+
+    def test_schema_validated_extend_supports_patch_data_and_rejects_invalid_updates(self):
+        schema_file = self.folder / "photo-sorter.schema.json"
+        schema_file.write_text(
+            json.dumps({
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "title": "Photo sorter extension",
+                "type": "object",
+                "required": ["title", "items", "stage", "sorted"],
+                "additionalProperties": False,
+                "properties": {
+                    "title": {"const": "Photo sorter"},
+                    "stage": {"enum": ["Look", "Sort", "Review", "Done"]},
+                    "sorted": {"type": "integer", "minimum": 0},
+                    "userRule": {"type": "string", "minLength": 1},
+                    "items": {"type": "array", "minItems": 2},
+                },
+            }),
+            encoding="utf-8",
+        )
+        self.run_script(
+            "start",
+            "--task", "Sort 40 wallpapers by colour",
+            "--done-when", "Every wallpaper is in the folder of its main colour",
+            "--plan", "Read the 40 wallpapers", "Copy them into colour folders", "Check for doubles",
+        )
+
+        def flow(stage):
+            stages = ["Look", "Sort", "Review"]
+            at = len(stages) if stage == "Done" else stages.index(stage)
+            return {
+                "kind": "flow",
+                "label": "Stages",
+                "steps": [
+                    {"name": name, "state": "done" if i < at else "current" if i == at else "next"}
+                    for i, name in enumerate(stages)
+                ],
+            }
+
+        # Initial write via --data + --schema
+        initial = {
+            "title": "Photo sorter",
+            "stage": "Look",
+            "sorted": 0,
+            "items": [flow("Look"), {"kind": "progress", "label": "Pictures", "done": 0, "total": 40}],
+        }
+        self.run_script("extend", "photo-sorter", "--schema", str(schema_file), "--data", json.dumps(initial))
+        self.assertIn("No problems", self.run_script("check"))
+
+        # Invalid patch (bad enum value and extra field) is refused without modifying disk
+        before = self.extension("photo-sorter").read_text(encoding="utf-8")
+        err = self.run_script(
+            "extend", "photo-sorter", "--schema", str(schema_file),
+            "--patch", json.dumps({"stage": "Bogus", "extra": 1}),
+            code=1,
+        )
+        self.assertIn("does not match its schema", err)
+        self.assertEqual(self.extension("photo-sorter").read_text(encoding="utf-8"), before)
+
+        # Valid patch via --patch-file updates fields and adds userRule
+        patch_file = self.folder / "update.patch.json"
+        patch_file.write_text(
+            json.dumps({
+                "stage": "Sort",
+                "sorted": 31,
+                "userRule": "Into a folder named mixed",
+                "items": [
+                    flow("Sort"),
+                    {"kind": "progress", "label": "Pictures", "done": 31, "total": 40},
+                    {"label": "You decided", "text": "Into a folder named mixed"},
+                ],
+            }),
+            encoding="utf-8",
+        )
+        self.run_script("update", "--next")
+        self.run_script("decide", "Copied instead of moved, so the originals stay")
+        self.run_script("extend", "photo-sorter", "--schema", str(schema_file), "--patch-file", str(patch_file))
+        stored = json.loads(self.extension("photo-sorter").read_text(encoding="utf-8"))
+        self.assertEqual(stored["stage"], "Sort")
+        self.assertEqual(stored["sorted"], 31)
+        self.assertEqual(stored["userRule"], "Into a folder named mixed")
+        self.assertIn("No problems", self.run_script("check"))
+
+        # RFC 7396 null removes an optional field, and finishing with all stages done passes check
+        self.run_script("update", "--next")
+        self.run_script(
+            "extend", "photo-sorter", "--schema", str(schema_file),
+            "--patch", json.dumps({
+                "stage": "Done",
+                "sorted": 40,
+                "userRule": None,
+                "items": [flow("Done"), {"kind": "progress", "label": "Pictures", "done": 40, "total": 40}],
+            }),
+        )
+        stored = json.loads(self.extension("photo-sorter").read_text(encoding="utf-8"))
+        self.assertNotIn("userRule", stored)
+        self.run_script("finish")
+        self.assertIn("No problems", self.run_script("check"))
+
+        # Mutually exclusive flags and missing schema file are refused
+        self.run_script("take-over")
+        self.run_script("extend", "photo-sorter", "--data", "{}", "--patch", "{}", code=1)
+        self.run_script("extend", "photo-sorter", "--schema", "missing.schema.json", "--patch", "{}", code=1)
+
+        # Without the extension the progress is still whole (E1)
+        self.run_script("finish")
+        self.extension("photo-sorter").unlink()
+        self.progress.write_text(json.dumps({**self.read(), "extensions": []}), encoding="utf-8")
+        self.assertIn("No problems", self.run_script("check"))
+        shown = self.run_script("view", "--once")
+        for text in ("Sort 40 wallpapers", "FINISHED", "Copy them into colour folders", "Copied instead of moved"):
+            self.assertIn(text, shown)
+
+    def picture(self, path):
+        file = self.folder / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(path.encode())
+        return file
+
+    def shots(self):
+        return {part["name"]: part.get("screenshots") for part in self.read()["plan"]}
+
+    def test_screenshots_stay_with_their_step(self):
+        taken, other = ".transparent-agent/screenshots/a.png", "docs/b.png"
+        self.git("init", "-q")
+        self.run_script("start", "--task", "Work", "--plan", "A", "B")
+        self.picture(taken)
+        self.run_script("screenshot", taken)
+        self.git("check-ignore", "-q", taken)
+        self.run_script("screenshot", str(self.picture(other)), taken)
+        self.assertEqual(self.shots(), {"A": [taken, other], "B": None})
+        self.run_script("update", "--next")
+        self.run_script("update", "--plan", "C")
+        self.run_script("update", "--done", "A", "--plan", "D")
+        self.assertEqual(self.shots(), {"A": [taken, other], "D": None})
+        self.assertIn(f"Screenshot: {taken}", self.run_script("view", "--once"))
+        self.assertIn("No problems", self.run_script("check"))
+        (self.folder / other).unlink()
+        self.assertIn(f"{other} of `A` is missing", self.run_script("check", code=1))
+
+    def test_a_screenshot_must_be_a_file_in_the_workspace_and_belong_to_a_step(self):
+        self.run_script("start", "--task", "Work")
+        self.picture("a.png")
+        self.assertIn("current part", self.run_script("screenshot", "a.png", code=1))
+        self.run_script("update", "--plan", "A")
+        before = self.read()
+        with tempfile.TemporaryDirectory() as outside:
+            file = Path(outside) / "b.png"
+            file.write_bytes(b"")
+            self.assertIn("outside", self.run_script("screenshot", "a.png", str(file), code=1))
+        self.assertIn("no file", self.run_script("screenshot", "none.png", code=1))
+        self.assertEqual(self.read(), before)
+
+    def test_screenshots_move_to_the_history_and_back_and_end_with_the_work(self):
+        taken, other = ".transparent-agent/screenshots/a.png", "docs/b.png"
+        self.run_script("start", "--task", "First", "--plan", "A")
+        self.run_script("screenshot", str(self.picture(taken)), str(self.picture(other)))
+        self.run_script("finish")
+        self.run_script("start", "--task", "Second", "--plan", "A")
+        self.assertFalse((self.folder / taken).exists())
+        record = self.records()[0]
+        kept = json.loads((record / "progress.json").read_text("utf-8"))["plan"][0]["screenshots"]
+        self.assertEqual(kept, [f".transparent-agent/history/{record.name}/screenshots/a.png", other])
+        self.assertEqual((self.folder / kept[0]).read_bytes(), taken.encode())
+        self.run_script("screenshot", str(self.picture(taken)))
+        self.run_script("finish")
+        self.run_script("take-over", "--agent", "B", "--record", record.name)
+        self.assertEqual(self.shots(), {"A": [taken, other]})
+        self.assertIn("No problems", self.run_script("check"))
+        self.run_script("clear", "--record", self.records()[0].name)
+        self.run_script("finish")
+        self.run_script("clear")
+        self.assertFalse(self.progress.parent.exists())
+        self.assertTrue((self.folder / other).exists())
 
     def test_view_renders_the_progress_in_the_terminal_ui(self):
         self.run_script("start", "--task", "Work", "--plan", "First", "--status", "Testing")
@@ -298,6 +714,8 @@ class TransparentAgent(unittest.TestCase):
             self.git("check-ignore", "-q", f"{where}/.transparent-agent/progress.my-flow.json")
             self.git("check-ignore", "-q", f"{where}/.transparent-agent/open-progress.py")
             self.git("check-ignore", "-q", f"{where}/.transparent-agent/open-progress.cmd")
+            self.run_script("start", "--task", "Next", "--replace", "--workspace", where)
+            self.git("check-ignore", "-q", f"{where}/.transparent-agent/history/any/progress.json")
             self.run_script("finish", "--workspace", where)
             self.run_script("clear", "--workspace", where)
         self.run_script("start", "--task", "Work")
@@ -308,7 +726,7 @@ class TransparentAgent(unittest.TestCase):
         self.git("init", "-q")
         (self.folder / "deep").mkdir()
         done = subprocess.run(
-            [sys.executable, str(SCRIPT), "start", "--task", "Work"],
+            [sys.executable, str(SCRIPT), "start", "--task", "Work", "--agent", "Tester"],
             cwd=self.folder / "deep",
             env=self.environment,
             capture_output=True,
@@ -320,7 +738,7 @@ class TransparentAgent(unittest.TestCase):
         self.progress.parent.mkdir()
         for broken, named in (
             ("{", "cannot be read"),
-            ('{"format": 2}', "format 2"),
+            ('{"format": 3}', "format 3"),
             ('{"format": 1, "state": "waiting", "updatedAt": "today"}', "waitingFor"),
             ('{"format": 1, "plan": [{"name": "A"}]}', "`plan`"),
         ):
@@ -364,13 +782,31 @@ class TransparentAgent(unittest.TestCase):
                 self.run_script("check", code=0 if valid else 1)
 
 
+class Rules(unittest.TestCase):
+    def test_every_rule_that_is_named_exists(self):
+        folder = SCRIPT.parent.parent / "references"
+        known = re.findall(r"^\| ([RE]\d+) ", read(folder / "rules.md"), re.M)
+        self.assertEqual(len(known), len(set(known)))
+        for page in (folder / "extensions.md", folder / "review-skill.md", ROOT / "tests/review-sample/README.md"):
+            self.assertLessEqual(set(re.findall(r"\b[RE]\d+\b", read(page))), set(known), page.name)
+
+    def test_the_skill_links_only_to_what_is_installed_with_it(self):
+        skill = SCRIPT.parent.parent
+        for page in skill.rglob("*.md"):
+            for link in re.findall(r"\]\((?!https?://|#)([^)#]+)", read(page)):
+                target = (page.parent / link).resolve()
+                self.assertTrue(target.exists() and target.is_relative_to(skill), f"{page.name}: {link}")
+
+
 class Version(unittest.TestCase):
     def test_the_specification_and_the_changelog_name_the_same(self):
         version = re.search(r"\*\*Version:\*\* (\S+)", read("SPECIFICATION.md")).group(1)
         self.assertIn(f"## [{version}]", read("CHANGELOG.md"))
         skill = read(SCRIPT.parent.parent / "SKILL.md")
         self.assertIn(f'spec-version: "{version}"', skill)
-        self.assertIn(f"blob/v{version}/SPECIFICATION.md", skill)
+        rules = read(SCRIPT.parent.parent / "references/rules.md")
+        for text in (skill, rules):
+            self.assertIn(f"blob/v{version}/SPECIFICATION.md", text)
 
     def test_the_skill_its_plugin_and_the_changelog_name_the_same(self):
         spec_version = re.search(r"\*\*Version:\*\* (\S+)", read("SPECIFICATION.md")).group(1)
@@ -379,7 +815,7 @@ class Version(unittest.TestCase):
         self.assertIn(f"## [skill-v{version}]", read("CHANGELOG.md"))
         done = subprocess.run([sys.executable, str(SCRIPT), "--version"], capture_output=True, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(done.stdout.strip(), f"transparent-agent skill {version} (spec {spec_version}, format 1)")
+        self.assertEqual(done.stdout.strip(), f"transparent-agent skill {version} (spec {spec_version}, format 2)")
 
 
 class Schema(unittest.TestCase):

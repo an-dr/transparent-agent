@@ -1,74 +1,81 @@
 # Transparent Agent
 
+**Shared planning, live progress tracking, and work history for AI agents and humans.**
+
 [![Checks](https://github.com/an-dr/transparent-agent/actions/workflows/checks.yml/badge.svg)](https://github.com/an-dr/transparent-agent/actions/workflows/checks.yml) [![Standard version](https://img.shields.io/github/v/tag/an-dr/transparent-agent?filter=!skill-*&label=standard)](CHANGELOG.md) [![Skill version](https://img.shields.io/github/v/tag/an-dr/transparent-agent?filter=skill-*&label=skill)](CHANGELOG.md) [![MIT license](https://img.shields.io/github/license/an-dr/transparent-agent)](LICENSE)
 
-When an AI agent works for minutes or hours, you usually have to read its chat to know what it is doing. Transparent Agent is a standard for writing that down: the agent keeps one small file in the folder it works in, and any person, application, or other agent can read it.
+When an AI agent works for minutes or hours, its plan, decisions, and history usually stay buried in one chat session. Transparent Agent gives every agent one open, structured place in the workspace — `.transparent-agent/progress.json` — to **plan work**, **track live progress**, **hand over cleanly**, and **read the history of earlier work**.
 
 It works in any folder — a code repository or a plain directory — and with any agent.
 
 ![Live terminal UI showing the task status, plan progress bar with step status badge, completion criteria, and timestamped decisions](docs/README/tui-viewer.png)
 
+## Why use it
+
+- **Readable history across sessions** — Finished, stale, and replaced tasks move to `.transparent-agent/history/` instead of being overwritten, so people and future agents can inspect past plans and decisions (`history`, `status --record <name>`) or resume them (`take-over --record <name>`).
+- **Schema-validated extensions** — Any workflow skill can add its own stages, counters, or structured state by shipping a JSON Schema and submitting updates through `transparent-agent` — no custom reporting scripts required.
+- **Workflows as data** — A skill can define its workflow in [one YAML file](plugins/transparent-agent/skills/transparent-agent/references/flows.md): steps with instructions, approvals, and gates. The agent gets one step at a time and cannot skip an approval.
+
 ## What is recorded
 
-While it works, the agent keeps `.transparent-agent/progress.json` up to date:
+While work runs, the agent keeps `.transparent-agent/progress.json` current:
 
-| It says                        | For example                                                                        |
-| ------------------------------ | ---------------------------------------------------------------------------------- |
-| what the work is               | Add colorful ANSI output to the logger                                             |
-| when it is done                | Log levels render in color on TTYs, honor `NO_COLOR`, and pass the formatter suite |
-| the plan, and how far it is    | Design color API ✓, **Implement ANSI formatter** `[Implementation]`, Add tests     |
-| what happens now               | Wiring level-to-color mapping in `formatter.py`                                    |
-| **what it waits for from you** | Should `WARNING` use yellow or orange on 256-color terminals?                      |
-| what it decided on its own     | Disabled color automatically when stdout is piped, so log files stay plain text    |
-| when, and which agent, decided | 2026-12-15 16:30, Claude Code                                                      |
+| Field                                 | Example                                                                            |
+| ------------------------------------- | ---------------------------------------------------------------------------------- |
+| What the work is                      | Add colorful ANSI output to the logger                                             |
+| When it is done                       | Log levels render in color on TTYs, honor `NO_COLOR`, and pass the formatter suite |
+| The concrete plan and current step    | Design color API ✓, **Implement ANSI formatter** `[Implementation]`, Add tests     |
+| What happens right now                | Wiring level-to-color mapping in `formatter.py`                                    |
+| **What waits on you**                 | Should `WARNING` use yellow or orange on 256-color terminals?                      |
+| What the agent chose or assumed alone | Disabled color automatically when stdout is piped, so log files stay plain text    |
+| When, and which agent, decided        | 2026-12-15 16:30, Claude Code                                                      |
 
-Besides the number of the format, only the task, whether the agent works or waits, and the time of the last update are required. It is a summary for others, not the agent's memory or a log.
+Only `format`, `task`, `state`, and `updatedAt` are required. While work runs, the agent also adds a temporary reminder section to `AGENTS.md` (removed automatically on `finish`) so summarized sessions and other agents opening the folder immediately see what is in progress. Finished records stay on disk until you agree to clear them.
 
-The agent also adds a short section to `AGENTS.md`, so that other agents that open the folder know about the work. When the work ends, it removes the section and marks the work finished, but keeps the file: you read the results, build on them, or object to a decision. It deletes the file only once you agree.
+## Quick start
 
-**Run `python .transparent-agent/open-progress.py` (or double-click `.transparent-agent/open-progress.cmd` on Windows)** to follow the work in a live terminal UI: the agent puts this script beside the progress file, and it updates automatically as the file changes.
+You need Python 3.9 or later and an AI agent that loads skills. That is also enough for workflows [written as a flow](plugins/transparent-agent/skills/transparent-agent/references/flows.md).
 
-**The format is extensible.** A workflow or a tool with more to show, such as its own stages or results, adds a file of its own, `.transparent-agent/progress.<name>.json`, and lists it in the progress file. Every reader can display the file's title and lines, and a reader that knows the workflow can use any further data in it. See [extensions](SPECIFICATION.md#extensions).
-
-## Try it
-
-You need Python 3.9 or later and an AI agent that reads skills.
-
-1. Give the agent the skill: copy the folder `plugins/transparent-agent/skills/transparent-agent/` into its skills folder, which is `~/.claude/skills/` for Claude Code. Then add this line to the instructions it always loads, such as `AGENTS.md` or `CLAUDE.md`, because an agent may not choose the skill by itself:
+1. **Install the skill:** copy `plugins/transparent-agent/skills/transparent-agent/` into your agent's skills directory (for example `~/.claude/skills/` for Claude Code), and add one line to the instructions it always loads (`AGENTS.md` or `CLAUDE.md`):
 
    ```text
    Report work of several steps with the transparent-agent skill.
    ```
 
-2. Start the agent in a repository (such as a logging library) and ask for work in several steps, such as adding colorful ANSI output.
+2. **Start a multi-step task** in any folder. The agent plans the work, updates progress as it moves, records its own assumptions, and pauses cleanly when it needs an answer.
 
-3. Open the live terminal UI in that repository (or double-click `.transparent-agent/open-progress.cmd` on Windows):
+3. **Follow live in the terminal** (or double-click `.transparent-agent/open-progress.cmd` on Windows):
 
    ```sh
    python .transparent-agent/open-progress.py
    ```
 
-That is it! You will see:
+   The viewer refreshes automatically as `progress.json` updates, with keyboard scrolling (`↑`/`↓`, `j`/`k`, `PgUp`/`PgDn`), section jumps (`1`–`5`, `Tab`), a follow toggle (`f`), and history browsing (`h`, `[`/`]`, or `--record <name>`).
 
-- What the agent is doing
-- What decisions it made
-- What it will do next
+## Resources
 
-The viewer redraws automatically as the agent updates `progress.json`, with keyboard scrolling (`↑`/`↓`, `j`/`k`, `PgUp`/`PgDn`), section jumps (`1`–`5`, `Tab`), and a follow toggle (`f`).
+| To                                             | Take                                                                                                                                                                                                      |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| teach an agent the standard                    | [plugins/transparent-agent/](plugins/transparent-agent/plugin.json), an [Agent Plugins](https://agent-plugins.org/) package with the skill and script                                                     |
+| show progress in your application              | [what a reader does](SPECIFICATION.md#reader-requirements), with [open-progress.py](plugins/transparent-agent/skills/transparent-agent/assets/open-progress.py) as a reference reader                      |
+| validate files you read or write               | JSON Schemas for [the progress file](schema/progress.schema.json), [an extension](schema/extension.schema.json), and [a flow](plugins/transparent-agent/skills/transparent-agent/assets/flow.schema.json) |
+| write a workflow as a flow file                | [Flows](SPECIFICATION.md#flows) in the specification, with a full example                                                                                                                                 |
+| extend it from another skill or workflow       | [extension principles and guide](plugins/transparent-agent/skills/transparent-agent/references/extensions.md), with a prose example and schema                                                            |
+| check whether a skill contradicts the standard | ask your agent *"does this skill contradict transparent-agent?"* — it follows [review-skill.md](plugins/transparent-agent/skills/transparent-agent/references/review-skill.md)                            |
+| look up every rule and field                   | [SPECIFICATION.md](SPECIFICATION.md)                                                                                                                                                                      |
+| contribute or change the standard              | [CONTRIBUTING.md](CONTRIBUTING.md)                                                                                                                                                                        |
 
-## Use it
+## Keep the temporary section out of Git
 
-| To                                | Take                                                                                                                                                    |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| teach an agent the standard       | [plugins/transparent-agent/](plugins/transparent-agent/plugin.json), an [Agent Plugins](https://agent-plugins.org/) package with a skill and its script |
-| show progress in your application | [what a reader does](SPECIFICATION.md#what-a-reader-does), with [open-progress.py](plugins/transparent-agent/skills/transparent-agent/assets/open-progress.py) as a reference reader |
-| check the files you read or write | the JSON Schemas of [the progress file](schema/progress.schema.json) and of [an extension](schema/extension.schema.json)                                |
-| look up a rule or a field         | the [specification](SPECIFICATION.md)                                                                                                                   |
-| change the standard               | [CONTRIBUTING.md](CONTRIBUTING.md)                                                                                                                      |
+`check` flags a staged temporary `AGENTS.md` section locally. To enforce it in a pre-commit hook or CI step:
 
-## Show that you support it
+```sh
+if git grep --cached -l "ai-section:begin id=ai-progress" -- "AGENTS.md" "**/AGENTS.md"; then exit 1; fi
+```
 
-Does your product report its work by the standard, or show work that is reported this way? Mark it with this badge:
+## Badge
+
+Does your tool plan, track, or display work with Transparent Agent? Add the badge:
 
 [![Supports Transparent Agent](https://img.shields.io/badge/supports-transparent_agent-2f7fd6?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTggMGwxLjkgNi4xTDE2IDhsLTYuMSAxLjlMOCAxNmwtMS45LTYuMUwwIDhsNi4xLTEuOXoiLz48L3N2Zz4%3D)](https://github.com/an-dr/transparent-agent)
 
