@@ -833,15 +833,203 @@ def take_over(workspace, arguments):
         print(f"Decided: {decision_text(decision)}")
 
 
+def merge_patch(target, patch):
+    """Applies an RFC 7396 JSON Merge Patch without mutating the original."""
+    if not isinstance(patch, dict):
+        return patch
+    result = dict(target) if isinstance(target, dict) else {}
+    for key, value in patch.items():
+        if value is None:
+            result.pop(key, None)
+        elif isinstance(value, dict):
+            result[key] = merge_patch(result.get(key), value)
+        else:
+            result[key] = value
+    return result
+
+
+def schema_problems(value, schema, root=None, path="$"):
+    """Validates a JSON value against a JSON Schema subset using only the stdlib."""
+    if root is None:
+        root = schema
+    if not isinstance(schema, dict):
+        return [f"at {path}: schema must be a JSON object"]
+    types = {
+        "object": dict,
+        "array": list,
+        "string": str,
+        "integer": int,
+        "number": (int, float),
+        "boolean": bool,
+        "null": type(None),
+    }
+
+    def fits_type(item, expected):
+        if expected == "boolean":
+            return isinstance(item, bool)
+        if expected in ("integer", "number"):
+            return isinstance(item, types[expected]) and not isinstance(item, bool)
+        return isinstance(item, types[expected])
+
+    problems = []
+    for keyword, rule in schema.items():
+        if keyword in (
+            "$schema", "$id", "$defs", "$comment", "title", "description",
+            "format", "default", "examples", "then", "else", "minContains", "maxContains",
+        ):
+            continue
+        if keyword == "$ref":
+            if not isinstance(rule, str) or not rule.startswith("#/$defs/"):
+                problems.append(f"at {path}: unsupported $ref {rule!r} (only #/$defs/... is supported)")
+                continue
+            target_name = rule.removeprefix("#/$defs/")
+            defs = root.get("$defs")
+            if not isinstance(defs, dict) or target_name not in defs:
+                problems.append(f"at {path}: unknown $ref {rule!r}")
+                continue
+            problems.extend(schema_problems(value, defs[target_name], root, path))
+        elif keyword == "type":
+            allowed = rule if isinstance(rule, list) else [rule]
+            unknown = [name for name in allowed if name not in types]
+            if unknown:
+                problems.append(f"at {path}: unsupported schema type {', '.join(map(str, unknown))}")
+            elif not any(fits_type(value, name) for name in allowed):
+                problems.append(f"at {path}: expected {' or '.join(allowed)}, got {type(value).__name__}")
+        elif keyword == "const":
+            if value != rule or isinstance(value, bool) != isinstance(rule, bool):
+                problems.append(f"at {path}: must equal {rule!r}")
+        elif keyword == "enum":
+            if not any(value == item and isinstance(value, bool) == isinstance(item, bool) for item in rule):
+                problems.append(f"at {path}: {value!r} is not one of {rule!r}")
+        elif keyword == "required":
+            if isinstance(value, dict):
+                for name in rule:
+                    if name not in value:
+                        problems.append(f"at {path}: missing required field {name!r}")
+        elif keyword == "properties":
+            if isinstance(value, dict):
+                for name, inner in rule.items():
+                    if name in value:
+                        problems.extend(schema_problems(value[name], inner, root, f"{path}.{name}"))
+        elif keyword == "additionalProperties":
+            if isinstance(value, dict):
+                known = set(schema.get("properties", ()))
+                for name, item in value.items():
+                    if name in known:
+                        continue
+                    if rule is False:
+                        problems.append(f"at {path}: unexpected field {name!r}")
+                    elif isinstance(rule, dict):
+                        problems.extend(schema_problems(item, rule, root, f"{path}.{name}"))
+        elif keyword == "items":
+            if isinstance(value, list):
+                for index, item in enumerate(value):
+                    problems.extend(schema_problems(item, rule, root, f"{path}[{index}]"))
+        elif keyword == "contains":
+            if isinstance(value, list):
+                count = sum(1 for item in value if not schema_problems(item, rule, root, path))
+                minimum = schema.get("minContains", 1)
+                maximum = schema.get("maxContains")
+                if count < minimum:
+                    problems.append(f"at {path}: expected at least {minimum} matching item(s), found {count}")
+                if maximum is not None and count > maximum:
+                    problems.append(f"at {path}: expected at most {maximum} matching item(s), found {count}")
+        elif keyword == "uniqueItems":
+            if rule and isinstance(value, list):
+                encoded = [json.dumps(item, sort_keys=True) for item in value]
+                if len(set(encoded)) != len(encoded):
+                    problems.append(f"at {path}: items must be unique")
+        elif keyword == "minItems":
+            if isinstance(value, list) and len(value) < rule:
+                problems.append(f"at {path}: expected at least {rule} item(s)")
+        elif keyword == "maxItems":
+            if isinstance(value, list) and len(value) > rule:
+                problems.append(f"at {path}: expected at most {rule} item(s)")
+        elif keyword == "minimum":
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value < rule:
+                problems.append(f"at {path}: {value} is less than minimum {rule}")
+        elif keyword == "maximum":
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value > rule:
+                problems.append(f"at {path}: {value} is greater than maximum {rule}")
+        elif keyword == "minLength":
+            if isinstance(value, str) and len(value) < rule:
+                problems.append(f"at {path}: shorter than minimum length {rule}")
+        elif keyword == "maxLength":
+            if isinstance(value, str) and len(value) > rule:
+                problems.append(f"at {path}: longer than maximum length {rule}")
+        elif keyword == "pattern":
+            if isinstance(value, str) and re.search(rule, value) is None:
+                problems.append(f"at {path}: {value!r} does not match pattern {rule!r}")
+        elif keyword == "allOf":
+            for inner in rule:
+                problems.extend(schema_problems(value, inner, root, path))
+        elif keyword == "anyOf":
+            if not any(not schema_problems(value, inner, root, path) for inner in rule):
+                problems.append(f"at {path}: does not match any allowed schema")
+        elif keyword == "oneOf":
+            matched = sum(1 for inner in rule if not schema_problems(value, inner, root, path))
+            if matched != 1:
+                problems.append(f"at {path}: must match exactly one schema (matched {matched})")
+        elif keyword == "not":
+            if not schema_problems(value, rule, root, path):
+                problems.append(f"at {path}: matched a disallowed schema")
+        elif keyword == "if":
+            if not schema_problems(value, rule, root, path):
+                if "then" in schema:
+                    problems.extend(schema_problems(value, schema["then"], root, path))
+            elif "else" in schema:
+                problems.extend(schema_problems(value, schema["else"], root, path))
+        else:
+            problems.append(f"at {path}: unsupported schema keyword {keyword!r}")
+    return problems
+
+
+def read_json_object(workspace, raw, file_path, label):
+    """Reads a JSON object from an inline string or a file path."""
+    if raw is not None:
+        text = raw
+    else:
+        for base in (Path("."), workspace):
+            candidate = (base / file_path).resolve()
+            if candidate.is_file():
+                text = candidate.read_text(encoding="utf-8")
+                break
+        else:
+            raise Refused(f"{label} file not found: {file_path}")
+    try:
+        parsed = json.loads(text)
+    except ValueError as error:
+        raise Refused(f"{label} is not valid JSON: {error}") from error
+    if not isinstance(parsed, dict):
+        raise Refused(f"{label} must be a JSON object")
+    return parsed
+
+
 def extend(workspace, arguments):
     progress = running(workspace, arguments)
     # Before a path is made of it.
     if not is_extension_name(arguments.name):
         raise Refused("an extension needs a name in lowercase, such as photo-sorter")
+    has_data = arguments.data is not None or arguments.data_file is not None
+    has_patch = arguments.patch is not None or arguments.patch_file is not None
+    if arguments.data is not None and arguments.data_file is not None:
+        raise Refused("give either --data or --data-file, not both")
+    if arguments.patch is not None and arguments.patch_file is not None:
+        raise Refused("give either --patch or --patch-file, not both")
+    if has_data and has_patch:
+        raise Refused("give either --data/--data-file or --patch/--patch-file, not both")
+    schema = None
+    if arguments.schema is not None:
+        schema = read_json_object(workspace, None, arguments.schema, "--schema")
     file = extension_file(arguments.name)
     path = inside(workspace, file)
-    # Other fields are for readers that know the extension; they stay.
+    # Other fields are for readers that know the extension; they stay unless replaced with --data.
     extension = read_extension(workspace, arguments.name) or {}
+    if has_data:
+        extension = read_json_object(workspace, arguments.data, arguments.data_file, "--data")
+    elif has_patch:
+        patch = read_json_object(workspace, arguments.patch, arguments.patch_file, "--patch")
+        extension = merge_patch(extension, patch)
     if arguments.title is not None:
         extension["title"] = arguments.title
     if arguments.items_json is not None or arguments.items is not None or arguments.labelled is not None:
@@ -858,6 +1046,10 @@ def extend(workspace, arguments):
     problems = extension_problems(arguments.name, extension)
     if problems:
         raise Refused(f"the extension {arguments.name} " + "; ".join(problems))
+    if schema is not None:
+        extra_problems = schema_problems(extension, schema)
+        if extra_problems:
+            raise Refused(f"the extension {arguments.name} does not match its schema: " + "; ".join(extra_problems))
     # A kept one may be committed, which is for its owner to decide.
     if not extension.get("keep", False):
         exclude_from_git(workspace, file)
@@ -1048,9 +1240,13 @@ def workspace_problems(workspace):
     found = extension_names(workspace)
     for name in found:
         try:
-            read_extension(workspace, name)
+            extension = read_extension(workspace, name)
         except Refused as problem:
             yield str(problem)
+            continue
+        stages = [step for item in extension.get("items", []) if isinstance(item, dict) for step in item.get("steps", [])]
+        if (progress or {}).get("state") == "finished" and any(step["state"] == "current" for step in stages):
+            yield f"{extension_file(name)} shows a current step, but the work is finished; its owner writes the last state before `finish`"
     if progress is not None:
         listed = progress.get("extensions", [])
         for name in listed:
@@ -1108,6 +1304,11 @@ def parse(arguments):
     command.add_argument("--no-section", action="store_true", help="leave AGENTS.md alone when the work is reopened")
     command = add(extend, "show something of your own workflow", name)
     command.add_argument("name", help="your workflow's name, such as photo-sorter")
+    command.add_argument("--schema", metavar="PATH", help="JSON Schema file of this extension, validated before writing")
+    command.add_argument("--patch", metavar="JSON", help="RFC 7396 JSON Merge Patch object to apply to the extension")
+    command.add_argument("--patch-file", metavar="PATH", help="file containing a JSON Merge Patch object to apply")
+    command.add_argument("--data", metavar="JSON", help="full JSON object replacing the extension")
+    command.add_argument("--data-file", metavar="PATH", help="file containing the full JSON object replacing the extension")
     command.add_argument("--title", help="a heading for the user")
     command.add_argument("--items", nargs="*", metavar="LINE", help="the lines under it")
     command.add_argument("--labelled", nargs=2, action="append", metavar=("LABEL", "LINE"), help="a line under a label; repeat it for more")

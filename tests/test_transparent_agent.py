@@ -3,6 +3,7 @@
 Run with `python -m unittest discover -s tests`.
 """
 
+import importlib.util
 import json
 import os
 import re
@@ -339,6 +340,126 @@ class TransparentAgent(unittest.TestCase):
         self.run_script("update", "--status", "x" * 40, code=1, agent="Fifth")
         self.assertEqual(self.read()["agent"], "Fourth")
 
+    def test_a_finished_work_has_no_current_stage_in_an_extension(self):
+        self.run_script("start", "--task", "Work")
+        flow = [{"kind": "flow", "steps": [{"name": "Build", "state": "current"}]}, "a line"]
+        self.run_script("extend", "mine", "--title", "Mine", "--items-json", json.dumps(flow))
+        self.assertIn("No problems", self.run_script("check"))
+        self.run_script("finish")
+        self.assertIn("progress.mine.json shows a current step", self.run_script("check", code=1))
+
+    def test_schema_validated_extend_supports_patch_data_and_rejects_invalid_updates(self):
+        schema_file = self.folder / "photo-sorter.schema.json"
+        schema_file.write_text(
+            json.dumps({
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "title": "Photo sorter extension",
+                "type": "object",
+                "required": ["title", "items", "stage", "sorted"],
+                "additionalProperties": False,
+                "properties": {
+                    "title": {"const": "Photo sorter"},
+                    "stage": {"enum": ["Look", "Sort", "Review", "Done"]},
+                    "sorted": {"type": "integer", "minimum": 0},
+                    "userRule": {"type": "string", "minLength": 1},
+                    "items": {"type": "array", "minItems": 2},
+                },
+            }),
+            encoding="utf-8",
+        )
+        self.run_script(
+            "start",
+            "--task", "Sort 40 wallpapers by colour",
+            "--done-when", "Every wallpaper is in the folder of its main colour",
+            "--plan", "Read the 40 wallpapers", "Copy them into colour folders", "Check for doubles",
+        )
+
+        def flow(stage):
+            stages = ["Look", "Sort", "Review"]
+            at = len(stages) if stage == "Done" else stages.index(stage)
+            return {
+                "kind": "flow",
+                "label": "Stages",
+                "steps": [
+                    {"name": name, "state": "done" if i < at else "current" if i == at else "next"}
+                    for i, name in enumerate(stages)
+                ],
+            }
+
+        # Initial write via --data + --schema
+        initial = {
+            "title": "Photo sorter",
+            "stage": "Look",
+            "sorted": 0,
+            "items": [flow("Look"), {"kind": "progress", "label": "Pictures", "done": 0, "total": 40}],
+        }
+        self.run_script("extend", "photo-sorter", "--schema", str(schema_file), "--data", json.dumps(initial))
+        self.assertIn("No problems", self.run_script("check"))
+
+        # Invalid patch (bad enum value and extra field) is refused without modifying disk
+        before = self.extension("photo-sorter").read_text(encoding="utf-8")
+        err = self.run_script(
+            "extend", "photo-sorter", "--schema", str(schema_file),
+            "--patch", json.dumps({"stage": "Bogus", "extra": 1}),
+            code=1,
+        )
+        self.assertIn("does not match its schema", err)
+        self.assertEqual(self.extension("photo-sorter").read_text(encoding="utf-8"), before)
+
+        # Valid patch via --patch-file updates fields and adds userRule
+        patch_file = self.folder / "update.patch.json"
+        patch_file.write_text(
+            json.dumps({
+                "stage": "Sort",
+                "sorted": 31,
+                "userRule": "Into a folder named mixed",
+                "items": [
+                    flow("Sort"),
+                    {"kind": "progress", "label": "Pictures", "done": 31, "total": 40},
+                    {"label": "You decided", "text": "Into a folder named mixed"},
+                ],
+            }),
+            encoding="utf-8",
+        )
+        self.run_script("update", "--next")
+        self.run_script("decide", "Copied instead of moved, so the originals stay")
+        self.run_script("extend", "photo-sorter", "--schema", str(schema_file), "--patch-file", str(patch_file))
+        stored = json.loads(self.extension("photo-sorter").read_text(encoding="utf-8"))
+        self.assertEqual(stored["stage"], "Sort")
+        self.assertEqual(stored["sorted"], 31)
+        self.assertEqual(stored["userRule"], "Into a folder named mixed")
+        self.assertIn("No problems", self.run_script("check"))
+
+        # RFC 7396 null removes an optional field, and finishing with all stages done passes check
+        self.run_script("update", "--next")
+        self.run_script(
+            "extend", "photo-sorter", "--schema", str(schema_file),
+            "--patch", json.dumps({
+                "stage": "Done",
+                "sorted": 40,
+                "userRule": None,
+                "items": [flow("Done"), {"kind": "progress", "label": "Pictures", "done": 40, "total": 40}],
+            }),
+        )
+        stored = json.loads(self.extension("photo-sorter").read_text(encoding="utf-8"))
+        self.assertNotIn("userRule", stored)
+        self.run_script("finish")
+        self.assertIn("No problems", self.run_script("check"))
+
+        # Mutually exclusive flags and missing schema file are refused
+        self.run_script("take-over")
+        self.run_script("extend", "photo-sorter", "--data", "{}", "--patch", "{}", code=1)
+        self.run_script("extend", "photo-sorter", "--schema", "missing.schema.json", "--patch", "{}", code=1)
+
+        # Without the extension the progress is still whole (E1)
+        self.run_script("finish")
+        self.extension("photo-sorter").unlink()
+        self.progress.write_text(json.dumps({**self.read(), "extensions": []}), encoding="utf-8")
+        self.assertIn("No problems", self.run_script("check"))
+        shown = self.run_script("view", "--once")
+        for text in ("Sort 40 wallpapers", "FINISHED", "Copy them into colour folders", "Copied instead of moved"):
+            self.assertIn(text, shown)
+
     def picture(self, path):
         file = self.folder / path
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -652,6 +773,22 @@ class TransparentAgent(unittest.TestCase):
             self.extension("example").write_text(json.dumps(value), encoding="utf-8")
             with self.subTest(name):
                 self.run_script("check", code=0 if valid else 1)
+
+
+class Rules(unittest.TestCase):
+    def test_every_rule_that_is_named_exists(self):
+        folder = SCRIPT.parent.parent / "references"
+        known = re.findall(r"^\| ([RE]\d+) ", read(folder / "rules.md"), re.M)
+        self.assertEqual(len(known), len(set(known)))
+        for page in (folder / "extensions.md", folder / "review-skill.md", ROOT / "tests/review-sample/README.md"):
+            self.assertLessEqual(set(re.findall(r"\b[RE]\d+\b", read(page))), set(known), page.name)
+
+    def test_the_skill_links_only_to_what_is_installed_with_it(self):
+        skill = SCRIPT.parent.parent
+        for page in skill.rglob("*.md"):
+            for link in re.findall(r"\]\((?!https?://|#)([^)#]+)", read(page)):
+                target = (page.parent / link).resolve()
+                self.assertTrue(target.exists() and target.is_relative_to(skill), f"{page.name}: {link}")
 
 
 class Version(unittest.TestCase):

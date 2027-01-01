@@ -58,13 +58,15 @@ The viewer redraws automatically as the agent updates `progress.json`, with keyb
 
 ## Use it
 
-| To                                | Take                                                                                                                                                                                 |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| teach an agent the standard       | [plugins/transparent-agent/](plugins/transparent-agent/plugin.json), an [Agent Plugins](https://agent-plugins.org/) package with a skill and its script                              |
-| show progress in your application | [what a reader does](SPECIFICATION.md#what-a-reader-does), with [open-progress.py](plugins/transparent-agent/skills/transparent-agent/assets/open-progress.py) as a reference reader |
-| check the files you read or write | the JSON Schemas of [the progress file](schema/progress.schema.json) and of [an extension](schema/extension.schema.json)                                                             |
-| look up a rule or a field         | the [specification](SPECIFICATION.md)                                                                                                                                                |
-| change the standard               | [CONTRIBUTING.md](CONTRIBUTING.md)                                                                                                                                                   |
+| To                                            | Take                                                                                                                                                                                 |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| teach an agent the standard                   | [plugins/transparent-agent/](plugins/transparent-agent/plugin.json), an [Agent Plugins](https://agent-plugins.org/) package with a skill and its script                              |
+| show progress in your application             | [what a reader does](SPECIFICATION.md#what-a-reader-does), with [open-progress.py](plugins/transparent-agent/skills/transparent-agent/assets/open-progress.py) as a reference reader |
+| check the files you read or write             | the JSON Schemas of [the progress file](schema/progress.schema.json) and of [an extension](schema/extension.schema.json)                                                             |
+| show more from your own workflow              | the [extension principles and guide](plugins/transparent-agent/skills/transparent-agent/references/extensions.md), with a prose example and schema |
+| know whether a skill contradicts the standard | your agent: ask it "does this skill contradict transparent-agent?", and it [reviews the skill](plugins/transparent-agent/skills/transparent-agent/references/review-skill.md)        |
+| look up a rule or a field                     | the [specification](SPECIFICATION.md)                                                                                                                                                |
+| change the standard                           | [CONTRIBUTING.md](CONTRIBUTING.md)                                                                                                                                                   |
 
 ## Keep the temporary section out of Git
 
