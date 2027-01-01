@@ -261,6 +261,29 @@ A command is one line, run by every system, or a mapping of `linux`, `windows`, 
 - **The flow is the route, the `plan` is that route filled in.** The flow holds the steps every work goes through, such as "Implement". The `plan` in the progress file says what this work does in each, such as "Draw the status bar". When a flow with `plan` lines starts, they replace the parts of the plan that are not done, and finished parts stay. The agent replaces each `[TBD: ...]` with real steps as soon as it knows them, and cannot leave a step with `complete_plan` while one is left. A flow does not go to another step while the plan has no current part.
 - **The rest of the progress file is untouched**, such as questions and decisions. The work is finished only after the flow, unless it is given up.
 
+### Records
+
+An extension may define its records in YAML instead of writing JSON. The definition names each field, and the agent writes the values with `extension <definition> set|add|show`:
+
+```yaml
+name: notebook
+title: Lab notebook
+keep: true
+fields:
+  request:
+    type: text                    # one value, replaced by each set
+    instruction: The goal of the request, in the user's words. One line.
+    due: [Request]                # the steps of the flow in which it is asked for
+  results:
+    type: log                     # lines, only added
+    instruction: What was measured, with the command. One line each.
+    due: [Implement, Verify]
+```
+
+- **Reminders, not blocks:** after each step the engine lists the fields due in the step left and not written since it began, and the fields due in the step it enters. `go` is never refused for a field.
+- **Restore:** before each command the state is checked. A broken state is replaced by `.transparent-agent/snapshot`, the state before the last step, and the command is refused with what was undone. A value written after that step began is undone with it.
+- The values appear in the extension's `items`, so every reader shows them.
+
 ### State of a flow
 
 The [extension](#extensions) named by `name` shows the steps to any reader as a `flow` item, and holds the state in its field `flow`:
