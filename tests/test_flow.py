@@ -26,6 +26,7 @@ flows:
     approve: [Review]
     verify_cmd: [BEGAN]
   Careful:
+    steps: [Design, Make, Review]
     approve: [Design, Review]
 
 steps:
@@ -33,10 +34,10 @@ steps:
     instruction: Use the layout guide for over 50 pictures.
   - name: Make
     verify_cmd: [MADE]
-    exits: {rethink: Design}
+    transitions: {rethink: Design}
     instruction: Make the pages.
   - name: Review
-    exits: {redo: Make}
+    transitions: {redo: Make}
     instruction: Show the album.
 """.replace("BEGAN", GATE % (("began",) * 3)).replace("MADE", GATE % (("made",) * 3))
 
@@ -125,7 +126,7 @@ class Flow(unittest.TestCase):
         self.flow("approve", "yes")
         self.assertIn("waits for no approval", self.flow("approve", "again", code=1))
         self.flow("go")
-        self.assertIn("no exit `redo`", self.flow("go", "redo", code=1))
+        self.assertIn("no transition `redo`", self.flow("go", "redo", code=1))
         self.assertIn("step Design", self.flow("go", "rethink"))
         self.assertIn("has not approved", self.flow("go", code=1))
 
@@ -160,16 +161,16 @@ class Flow(unittest.TestCase):
         self.assertIn("result: Three pages drawn", self.flow())
 
     def test_the_route_becomes_the_plan_and_must_be_known_before_building(self):
-        text = FLOW.replace("- name: Design\n", "- name: Design\n    plan: [Look at the pictures]\n    complete_plan: true\n")
-        text = text.replace("- name: Make\n", '- name: Make\n    plan: ["[TBD: The pages.]"]\n')
+        text = FLOW.replace("- name: Design\n", "- name: Design\n    plan_entries: [Look at the pictures]\n    require_clarified_plan: true\n")
+        text = text.replace("- name: Make\n", '- name: Make\n    plan_entries:\n      - name: The pages\n        need_clarification: true\n')
         self.definition.write_text(text, encoding="utf-8")
         self.run_script("start", "--task", "Album", "--agent", "Tester")
         said = self.flow("start", "--flow", "Careful")
         self.assertIn("1. [current] Look at the pictures", said)
-        self.assertIn("2. [next] [TBD: The pages.]", said)
+        self.assertIn("2. [next] The pages (needs clarification)", said)
         self.assertIn('update --next --agent "Tester"', said)
         self.flow("approve", "fine")
-        self.assertIn("every part is known", self.flow("go", code=1))
+        self.assertIn("clarified plan", self.flow("go", code=1))
         self.run_script("update", "--plan", "Look at the pictures", "Page one", "Page two", "--agent", "Tester")
         self.assertIn("step Make", self.flow("go"))
 
@@ -269,7 +270,7 @@ class Flow(unittest.TestCase):
             ("steps: [Make, Review]", "steps: [Mkae]", "unknown step `Mkae`"),
             ("approve: [Review]", "approve: [Design]", "none of its steps"),
             ("redo: Make", "redo: Mkae", "unknown step `Mkae`"),
-            ("exits: {redo", "exit: {redo", "unexpected field 'exit'"),
+            ("transitions: {redo", "exit: {redo", "unexpected field 'exit'"),
             ("    instruction: Make the pages.\n", "", "missing required field 'instruction'"),
             ("macos: python3 ./checks.py began", "mac: python3 ./checks.py began", "does not match any allowed schema"),
             ("name: Review", "name: Make", "two steps are named `Make`"),

@@ -1,6 +1,13 @@
 # Contributing
 
-The [specification](SPECIFICATION.md) is the authority. The schemas, the text of the `AGENTS.md` section, the script, and the skill with its [rules](plugins/transparent-agent/skills/transparent-agent/references/rules.md) say the same thing in their own form, so change them together with it.
+The [specification](SPECIFICATION.md) is the authority. The schemas, the script, and the skill with its [rules](plugins/transparent-agent/skills/transparent-agent/references/rules.md) implement it in their own form, so update the skill when the specification changes.
+
+## Separation of concerns
+
+This repository contains two distinct layers with a one-way dependency:
+
+- **The Standard** (`SPECIFICATION.md`, `schema/`): defines the file formats, layout under `.transparent-agent/`, and writer/reader contracts. It MUST remain independent of any implementation — it must not reference the skill, `transparent_agent.py`, `open-progress.py`, or host-specific mechanisms such as the temporary `AGENTS.md` section. Anyone may write a different skill, CLI, viewer, or human-driven tool against the standard.
+- **The Skill** (`plugins/transparent-agent/`): one reference implementation of the standard for AI agents. It owns `transparent_agent.py`, `open-progress.py`, the temporary `AGENTS.md` section, and agent-facing instructions.
 
 ## Transparent Agent works alone
 
@@ -16,7 +23,7 @@ python -m unittest discover -s tests
 
 It needs Python 3.9 or later, Git, and nothing else.
 
-`scripts/vendor/yaml` is PyYAML 6.0.3, the `lib/yaml` folder and the license of its source archive from PyPI, unchanged. It reads flow files, so that nothing is installed. To update it, replace the whole folder with that of a newer release and name the version here.
+`scripts/3rd-party/yaml` is PyYAML 6.0.3, the `lib/yaml` folder and the license of its source archive from PyPI, unchanged. It reads flow files, so that nothing is installed. To update it, replace the whole folder with that of a newer release and name the version here.
 
 ## Versions
 

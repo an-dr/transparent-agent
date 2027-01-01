@@ -2,7 +2,7 @@
 """Reports an AI agent's work in a folder, by the Transparent Agent standard.
 
 https://github.com/an-dr/transparent-agent/blob/main/README.md
-Needs Python 3.9 or later and nothing else; `flow` reads YAML with the PyYAML in vendor/.
+Needs Python 3.9 or later and nothing else; `flow` reads YAML with the PyYAML in 3rd-party/.
 """
 
 import argparse
@@ -1337,9 +1337,9 @@ GATE_SECONDS = 600
 
 def load_yaml(text):
     """With the PyYAML that comes with this script, so nothing is installed."""
-    vendor = str(Path(__file__).resolve().parent / "vendor")
-    if vendor not in sys.path:
-        sys.path.insert(0, vendor)
+    third_party = str(Path(__file__).resolve().parent / "3rd-party")
+    if third_party not in sys.path:
+        sys.path.insert(0, third_party)
     import yaml
 
     try:
@@ -1372,7 +1372,7 @@ def wrong_names(definition):
     for name in sorted({name for name in names if names.count(name) > 1}):
         yield f"two steps are named `{name}`"
     for flow, entry in definition["flows"].items():
-        steps = entry.get("steps", names)
+        steps = entry["steps"]
         for name in steps:
             if name not in names:
                 yield f"flow `{flow}` has the unknown step `{name}`"
@@ -1385,14 +1385,14 @@ def wrong_names(definition):
             if name not in steps:
                 yield f"flow `{flow}` approves `{name}`, which is none of its steps"
     for step in definition["steps"]:
-        for name, target in step.get("exits", {}).items():
+        for name, target in step.get("transitions", {}).items():
             if target not in names:
-                yield f"step `{step['name']}`: exit `{name}` leads to the unknown step `{target}`"
+                yield f"step `{step['name']}`: transition `{name}` leads to the unknown step `{target}`"
 
 
 def flow_steps(definition, flow):
     """The names of the steps of one flow, in order."""
-    return definition["flows"][flow].get("steps", list(definition["by_name"]))
+    return definition["flows"][flow]["steps"]
 
 
 def off_path(definition, flow):
@@ -1426,11 +1426,11 @@ def running_flow(workspace, arguments):
     return definition, progress, extension, state
 
 
-def flow_exits(definition, state):
-    """The named exits of the current step that lead to a step of this flow."""
+def flow_transitions(definition, state):
+    """The named transitions of the current step that lead to a step of this flow."""
     steps = [*flow_steps(definition, state["name"]), *off_path(definition, state["name"])]
-    exits = definition["by_name"][state["step"]].get("exits", {})
-    return {name: target for name, target in exits.items() if target in steps}
+    transitions = definition["by_name"][state["step"]].get("transitions", {})
+    return {name: target for name, target in transitions.items() if target in steps}
 
 
 def next_step(definition, state):
@@ -1518,45 +1518,69 @@ def refuse_no_plan(progress):
     if not any(part["state"] == "current" for part in progress.get("plan", [])):
         raise Refused(
             "the plan has no current part, so the user sees only the steps of the flow. Say what this work does next with "
-            "`update --plan \"<step>\" ...`, in steps of its own rather than the flow's; write what is not decided yet as `[TBD: ...]`"
+            "`update --plan \"<step>\" ...`, in steps of its own rather than the flow's"
         )
 
 
-def is_tbd(part):
-    return part["name"].startswith("[TBD")
+def needs_clarification(part):
+    return bool(part.get("needClarification"))
+
+
+def plan_entry_spec(entry):
+    if isinstance(entry, dict):
+        return entry["name"], bool(entry.get("need_clarification"))
+    return entry, False
 
 
 def lay_route(definition, flow, progress):
     """Writes the flow's route into the plan: what the agent then makes
     specific. What is done stays. False when the flow declares no route."""
     done = {part["name"] for part in progress.get("plan", []) if part["state"] == "done"}
-    route = [line for name in flow_steps(definition, flow) for line in definition["by_name"][name].get("plan", [])]
-    route = [line for line in dict.fromkeys(route) if line not in done]
+    raw = [
+        plan_entry_spec(entry)
+        for name in flow_steps(definition, flow)
+        for entry in definition["by_name"][name].get("plan_entries", [])
+    ]
+    seen = set()
+    route = []
+    clarify = set()
+    for line, need in raw:
+        if line not in done and line not in seen:
+            seen.add(line)
+            route.append(line)
+            if need:
+                clarify.add(line)
     if not route:
         return False
     before = current_step(progress)
     set_plan(progress, route)
+    for part in progress["plan"]:
+        if part["name"] in clarify and part["state"] != "done":
+            part["needClarification"] = True
     if current_step(progress) != before:
         progress["stepSince"] = now_text()
     return True
 
 
 def refuse_open_plan(progress, step):
-    """Nothing is built on a plan that still has a part to be decided."""
-    open_parts = [part["name"] for part in progress.get("plan", []) if part["state"] != "done" and is_tbd(part)]
+    """Nothing is built on a plan that still has a part needing clarification."""
+    open_parts = [part["name"] for part in progress.get("plan", []) if part["state"] != "done" and needs_clarification(part)]
     if open_parts:
         raise Refused(
-            f"`{step}` ends with a plan whose every part is known. Replace these with real steps, using `update --plan`: "
+            f"`{step}` ends with a clarified plan. Replace these entries with real steps, using `update --plan`: "
             + "; ".join(open_parts)
         )
 
 
 def plan_text(progress):
     plan = (progress or {}).get("plan", [])
-    lines = ["Your plan is the route of this flow in the detail of this work. As soon as you know more, replace each [TBD] with real, small steps:"]
-    lines += [f"  {number}. [{part['state']}] {part['name']}" for number, part in enumerate(plan, 1)]
-    if any(part["state"] == "current" and is_tbd(part) for part in plan):
-        lines.append("The current part is still [TBD]: replace it with real steps before you work on it.")
+    lines = ["Your plan is the route of this flow in the detail of this work. As soon as you know more, replace any entry needing clarification with real, small steps:"]
+    lines += [
+        f"  {number}. [{part['state']}] {part['name']}" + (" (needs clarification)" if needs_clarification(part) else "")
+        for number, part in enumerate(plan, 1)
+    ]
+    if any(part["state"] == "current" and needs_clarification(part) for part in plan):
+        lines.append("The current part still needs clarification: replace it with real steps before you work on it.")
     return lines if plan else ["Plan: empty. Write one with `update --plan`."]
 
 
@@ -1604,11 +1628,11 @@ def fail(workspace, arguments, definition, progress, extension, state, why):
 def flow_text(definition, state, progress, agent=None):
     """What the agent reads: the current step alone, where it can go, and the
     part of the plan it is at, which it keeps up to date beside the flow."""
-    exits = [f"`go {name}` -> {target}" for name, target in flow_exits(definition, state).items()]
+    transitions = [f"`go {name}` -> {target}" for name, target in flow_transitions(definition, state).items()]
     if "finishedAt" in state:
-        return f"{definition['title']}, {state['name']}: finished. " + ("To reopen it: " + "; ".join(exits) if exits else "")
+        return f"{definition['title']}, {state['name']}: finished. " + ("To reopen it: " + "; ".join(transitions) if transitions else "")
     after = next_step(definition, state)
-    exits.insert(0, f"`go` -> {after}" if after else "`go` finishes the flow")
+    transitions.insert(0, f"`go` -> {after}" if after else "`go` finishes the flow")
     lines = [f"{definition['title']}, {state['name']}: step {state['step']}", "", definition["by_name"][state["step"]]["instruction"].strip(), ""]
     here = definition["by_name"][state["step"]]
     if "outcome" in here:
@@ -1619,12 +1643,12 @@ def flow_text(definition, state, progress, agent=None):
         lines.append("Before `go`: the user approves this step; record their words with `approve`.")
     if here.get("verify_cmd"):
         lines.append("`go` runs these gates itself and stops if one fails: " + "; ".join(own_command(definition, command) for command in here["verify_cmd"]))
-    lines.append("Exits: " + "; ".join(exits) + ". Take one before you do anything of a later step.")
+    lines.append("Transitions: " + "; ".join(transitions) + ". Take one before you do anything of a later step.")
     target = post_fail(definition, state)
     if target:
         lines.append(f"A failed verification leads to {target}. When yours fails, run `go --failed \"<why>\"`.")
-    if definition["by_name"][state["step"]].get("complete_plan"):
-        lines.append("`go` is refused while a part of the plan is [TBD].")
+    if definition["by_name"][state["step"]].get("require_clarified_plan"):
+        lines.append("`go` is refused while any part of the plan needs clarification.")
     lines += ["", *plan_text(progress), "", *command_lines(definition, state, agent)]
     return "\n".join(lines)
 
@@ -1674,7 +1698,7 @@ def flow_start(workspace, arguments):
     flow = arguments.flow or (names[0] if len(names) == 1 else None)
     if flow not in names:
         raise Refused(f"say which flow with --flow: {', '.join(names)}")
-    routed = any("plan" in definition["by_name"][name] for name in flow_steps(definition, flow))
+    routed = any("plan_entries" in definition["by_name"][name] for name in flow_steps(definition, flow))
     if not routed:
         refuse_no_plan(progress)
     extension, old = {}, None
@@ -1702,17 +1726,17 @@ def flow_go(workspace, arguments):
     step, target = state["step"], None
     if progress["state"] == "waiting":
         raise Refused("the work waits for the user; record the approval with `approve`, or run `update` once they answered")
-    if arguments.exit is not None:
-        exits = flow_exits(definition, state)
-        if arguments.exit not in exits:
-            raise Refused(f"`{step}` has no exit `{arguments.exit}` in this flow; exits: {', '.join(exits) or 'only `go`'}")
-        target = exits[arguments.exit]
+    if arguments.transition is not None:
+        transitions = flow_transitions(definition, state)
+        if arguments.transition not in transitions:
+            raise Refused(f"`{step}` has no transition `{arguments.transition}` in this flow; transitions: {', '.join(transitions) or 'only `go`'}")
+        target = transitions[arguments.transition]
     else:
         if "finishedAt" in state:
             raise Refused(flow_text(definition, state, progress))
         if arguments.failed is not None:
             if not post_fail(definition, state):
-                raise Refused(f"`{step}` has no post_fail step in this flow; take an exit instead")
+                raise Refused(f"`{step}` has no post_fail step in this flow; take a transition instead")
             if not is_line(arguments.failed):
                 raise Refused("say in one line why it failed")
             fail(workspace, arguments, definition, progress, extension, state, arguments.failed)
@@ -1724,7 +1748,7 @@ def flow_go(workspace, arguments):
             fail(workspace, arguments, definition, progress, extension, state, str(failure))
         if awaits_approval(definition, state):
             raise Refused(f"the user has not approved `{step}`; show them the result, then record their words with `approve`")
-        if definition["by_name"][step].get("complete_plan"):
+        if definition["by_name"][step].get("require_clarified_plan"):
             refuse_open_plan(progress, step)
         if "outcome" in definition["by_name"][step]:
             if not is_line(arguments.result):
@@ -2092,7 +2116,7 @@ def parse(arguments):
     action.add_argument("--flow", metavar="NAME", help="which flow, when the file has more than one")
     action.add_argument("--replace", action="store_true", help="take the place of an unfinished flow, once the user agrees; its notes stay")
     action = act(flow_go, "go to the next step, or by another exit")
-    action.add_argument("exit", nargs="?", help="the exit to take, as the step names it")
+    action.add_argument("transition", nargs="?", help="the transition to take, as the step names it")
     action.add_argument("--result", metavar="LINE", help="what this step produced; required when it has an outcome")
     action.add_argument("--failed", metavar="WHY", help="your verification failed: go to the post_fail step")
     action = act(flow_approve, "record that the user approved this step")

@@ -89,6 +89,10 @@
               }
             ]
           },
+          "needClarification": {
+            "description": "True when this step is a placeholder that needs clarification before work on it begins.",
+            "type": "boolean"
+          },
           "screenshots": {
             "description": "Images that confirm the result of the step: paths relative to the workspace, with / between folders, none leading out of it.",
             "type": "array",

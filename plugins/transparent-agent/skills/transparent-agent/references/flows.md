@@ -16,7 +16,7 @@ flows:
 
 steps:
   - name: Branch
-    plan: [Create the feature branch]
+    plan_entries: [Create the feature branch]
     verify_cmd:
       - linux: git branch --show-current | grep -q ^feature/
         macos: git branch --show-current | grep -q ^feature/
@@ -24,8 +24,8 @@ steps:
     instruction: Create a branch named `feature/<topic>` and switch to it.
 
   - name: Draft PR
-    plan: [Open a draft pull request]
-    complete_plan: true
+    plan_entries: [Open a draft pull request]
+    require_clarified_plan: true
     verify_cmd:
       - linux: gh pr view --json isDraft --jq .isDraft | grep -q true
         macos: gh pr view --json isDraft --jq .isDraft | grep -q true
@@ -33,7 +33,9 @@ steps:
     instruction: Push the branch and open a draft pull request with `gh pr create --draft`.
 
   - name: Implement
-    plan: ["[TBD: The changes, once the code is read.]"]
+    plan_entries:
+      - name: The changes, once the code is read
+        need_clarification: true
     outcome: The feature and its tests, committed and pushed.
     verify_agent: The tests you wrote pass.
     instruction: Write the code and its tests, commit, and push.
@@ -43,7 +45,7 @@ steps:
     instruction: Show the person the diff.
 
   - name: Finalize PR
-    plan: [Finalize the pull request]
+    plan_entries: [Finalize the pull request]
     verify_cmd:
       - linux: gh pr view --json isDraft --jq .isDraft | grep -q false
         macos: gh pr view --json isDraft --jq .isDraft | grep -q false
@@ -51,12 +53,12 @@ steps:
     instruction: Write the title and description, then run `gh pr ready`.
 
   - name: Verify CI
-    plan: [Get CI green]
+    plan_entries: [Get CI green]
     verify_cmd: [gh pr checks --watch]       # waits, and fails when a check fails
     instruction: Wait for CI.
 
   - name: Rework                           # no flow lists it: only a failure leads here
-    exits: {redesign: Implement}           # another way out of a step
+    transitions: {redesign: Implement}     # named transition to another step
     instruction: Read what CI reported, fix it, commit, and push.
 ```
 
@@ -89,8 +91,8 @@ All but the first take `--agent`. The YAML is read by the PyYAML that comes with
 A flow's steps say in what order work goes. The plan says what this work does in each, in smaller steps, so it is always the longer of the two. A step declares what it adds with `plan`, as `Branch` and `Implement` do above.
 
 - `flow start` writes these lines into the plan, in the order of the steps.
-- The agent replaces each `[TBD: ...]` with real steps as soon as it knows them.
-- A step with `complete_plan: true` cannot be left while any part is still TBD. Put it on the last step before the building starts.
+- The agent replaces each entry marked `need_clarification: true` with real steps as soon as it knows them.
+- A step with `require_clarified_plan: true` cannot be left while any unfinished plan entry still needs clarification. Put it on the last step before the building starts.
 
 ## All fields
 
@@ -114,7 +116,7 @@ In `flows.<name>`, one entry for each flow:
 
 | Field      | Required | Meaning                                                  |
 | ---------- | -------- | -------------------------------------------------------- |
-| `steps`    | no       | its steps, in order; all steps of the file when left out |
+| `steps`    | yes      | its steps, in order                                      |
 | `approve`  | no       | the steps the user approves                              |
 | `post_fail` | no     | where a failed verification of a step leads: `{<step>: <step>}` |
 | `verify_cmd` | no       | commands that must pass before the flow starts           |
@@ -127,10 +129,10 @@ In `steps`, one entry for each step:
 | `instruction`   | yes      | what the agent does, and which skill it uses when                                  |
 | `outcome`       | no       | what must exist when the step is done; `go` then needs `--result`                  |
 | `verify_agent`  | no       | how the agent confirms the outcome                                                 |
-| `exits`         | no       | other ways out: `{<exit>: <step>}`; one to a step the flow does not have is left out |
-| `verify_cmd`      | no       | commands that must pass before `go`                                                |
-| `plan`          | no       | lines this step adds to the plan when the flow starts                              |
-| `complete_plan` | no       | `true` when `go` waits until no part of the plan is TBD                            |
+| `transitions`            | no       | named transitions to other steps: `{<name>: <step>}`; one to a step the flow does not have is left out |
+| `verify_cmd`             | no       | commands that must pass before `go`                                                                    |
+| `plan_entries`           | no       | plan entries this step adds when the flow starts (strings or `{name, need_clarification}`)             |
+| `require_clarified_plan` | no       | `true` when `go` waits until no unfinished plan entry needs clarification                              |
 
 ## Records
 
