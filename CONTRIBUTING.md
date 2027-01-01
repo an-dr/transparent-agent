@@ -16,6 +16,8 @@ python -m unittest discover -s tests
 
 It needs Python 3.9 or later, Git, and nothing else.
 
+`scripts/vendor/yaml` is PyYAML 6.0.3, the `lib/yaml` folder and the license of its source archive from PyPI, unchanged. It reads flow files, so that nothing is installed. To update it, replace the whole folder with that of a newer release and name the version here.
+
 ## Versions
 
 The standard and the skill each have their own version, by [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
