@@ -60,13 +60,6 @@
         "verify_cmd": {
           "description": "Commands that must pass before it starts.",
           "$ref": "#/$defs/commands"
-        },
-        "post_fail": {
-          "description": "Where a failed verification of a step leads. A target that is none of the flow's steps returns to the failed one.",
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/line"
-          }
         }
       }
     },
@@ -117,13 +110,6 @@
           "description": "When true, `go` is refused while any unfinished plan entry has needClarification set.",
           "type": "boolean"
         },
-        "transitions": {
-          "description": "Named transitions to other steps (bypassing approval and verification gates), e.g. for going back.",
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/line"
-          }
-        },
         "outcome": {
           "description": "What must exist when the step is done. `go` then needs --result.",
           "type": "string",
@@ -137,6 +123,14 @@
           "description": "How the agent confirms the outcome.",
           "type": "string",
           "pattern": "\\S"
+        },
+        "on_success": {
+          "description": "Where `go` leads. Default: _NEXT_. A step, or _NEXT_, _RETURN_ (where it was come from), _SELF_, _USER_INPUT_, _AGENT_INPUT_, or _END_.",
+          "$ref": "#/$defs/line"
+        },
+        "on_fail": {
+          "description": "Where a failed verification leads. Default: _SELF_. A step, or _NEXT_, _RETURN_ (where it was come from), _SELF_, _USER_INPUT_, _AGENT_INPUT_, or _END_.",
+          "$ref": "#/$defs/line"
         }
       }
     },

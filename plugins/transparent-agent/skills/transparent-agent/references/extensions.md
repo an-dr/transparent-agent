@@ -10,22 +10,34 @@ The extension leads the **domain work**; `transparent-agent` leads **all reporti
 Extension (prose + schema) ─▶ transparent-agent (validates & writes) ─▶ Extension continues work
 ```
 
+- The rules it keeps are `E1`–`E6` in [rules.md](rules.md).
 - An extension ships **prose instructions** and a **JSON Schema** describing its extension file. It does not need Python code, and it never wraps, replaces, or forbids `transparent-agent`.
 - Whenever a reporting moment happens (a stage changes, a counter advances, a user decision is recorded), the agent submits the extension's schema and a modification request (`--patch` or `--data`) to `transparent_agent.py extend`.
 - `transparent-agent` applies the update, validates the result against **both** the standard (`extension.schema.json`) and the extension's own schema, and writes atomically — or refuses without touching disk.
 - A workflow whose steps must not be skipped is better written as a [flow](flows.md): a YAML file of steps with instructions that `transparent-agent` goes through. It needs no schema and no reporting instructions.
 - If an extension instruction contradicts `transparent-agent`'s rules (`R1`–`R10` or `E1`–`E6`), `transparent-agent` wins: the agent refuses the conflicting instruction, follows `transparent-agent`, and warns the user.
 
-## Principles
+## Records
 
-The extension rules in [rules.md](rules.md) (`E1`–`E6`) come from six general principles:
+A record keeps values that the work must not lose, without a schema of your own. Its YAML definition names the fields; the [definition schema](../assets/extension-definition.schema.json) is the reference.
 
-1. **Degradable without the extension (`E1`)** — The progress file is complete and truthful on its own. Task, state, concrete plan, blocking questions, and agent decisions live in `progress.json`. If the extension file were deleted at any moment, nothing the user must see would be lost.
-2. **Clear content boundary (`E2`)** — Concrete work steps go in `progress.json`'s `plan`. The workflow's own lifecycle stages go in an extension `flow` item, counters in a `progress` item, and what the user decided in a labelled item (never in `decide`, which is only for what the agent chose without the user).
-3. **Shared lifecycle (`E3`)** — The extension moves with the progress file: updated alongside progress, finalized before `finish` (no stage left `current`), and never changed after `finish`.
-4. **Strict isolation (`E4`)** — An extension writes only to its own extension name and file (`.transparent-agent/progress.<name>.json`). It never mutates core progress fields or another extension's file.
-5. **Explicit cleanup of persistent state (`E5`)** — Leave `keep` out unless the file stores workflow state that must outlive the work. When `keep` is `true`, the extension owns deleting the file once it is no longer needed and rewriting it when new work starts.
-6. **Delegation, schema, and precedence (`E6`)** — Every extension declares its structure in a JSON Schema and submits updates through `transparent-agent` rather than wrapping or replacing it. On any conflict between an extension and `transparent-agent`, `transparent-agent` takes precedence.
+```yaml
+name: notebook
+title: Lab notebook
+keep: true
+fields:
+  request: {type: text, instruction: The goal in the user's words. One line.}
+  results: {type: log, instruction: What was measured, with the command. One line each.}
+```
+
+```sh
+python <skill>/scripts/transparent_agent.py extension notebook.yaml show
+python <skill>/scripts/transparent_agent.py extension notebook.yaml set request "Make the logs readable"
+python <skill>/scripts/transparent_agent.py extension notebook.yaml add results "12 s, by make test"
+python <skill>/scripts/transparent_agent.py extension notebook.yaml reset
+```
+
+Each takes `--agent`. `show` also registers the record, so that a flow reminds of its fields. A record with `keep: true` outlives the work: run `reset` when new work must not see the old values.
 
 ## Write an extension in prose and schema
 

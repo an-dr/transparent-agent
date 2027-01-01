@@ -58,3 +58,5 @@ A release is made by tagging: there is no other step, and the badges in the READ
    For the skill, the tag is `skill-v1.0.0`.
 
 The plugin is installed by copying its skill, so nothing in `plugins/transparent-agent/skills/` may link out of it except to a full URL.
+
+The `LICENSE` in the skill folder is a copy of the one at the root, and a test compares the two.

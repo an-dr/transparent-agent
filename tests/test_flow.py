@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from environment import isolated
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "plugins/transparent-agent/skills/transparent-agent/scripts/transparent_agent.py"
 
@@ -34,10 +36,10 @@ steps:
     instruction: Use the layout guide for over 50 pictures.
   - name: Make
     verify_cmd: [MADE]
-    transitions: {rethink: Design}
+    on_fail: _AGENT_INPUT_
     instruction: Make the pages.
   - name: Review
-    transitions: {redo: Make}
+    on_fail: Make
     instruction: Show the album.
 """.replace("BEGAN", GATE % (("began",) * 3)).replace("MADE", GATE % (("made",) * 3))
 
@@ -76,7 +78,7 @@ class Flow(unittest.TestCase):
         self.definition = self.folder.parent / "flow.yaml"
         self.definition.write_text(FLOW, encoding="utf-8")
         (self.folder.parent / "checks.py").write_text(CHECKS, encoding="utf-8")
-        self.environment = {**os.environ, "GIT_CEILING_DIRECTORIES": str(self.folder.parent)}
+        self.environment = isolated(self.folder)
 
     def run_script(self, *arguments, code=0):
         done = subprocess.run(
@@ -121,18 +123,20 @@ class Flow(unittest.TestCase):
         self.assertEqual(set(self.stages().values()), {"done"})
         self.assertIn("No problems", self.run_script("check"))
 
-    def test_an_exit_leads_back_and_an_approval_counts_once(self):
+    def test_the_agent_may_move_back_and_an_approval_counts_once(self):
         self.begin()
         self.flow("approve", "yes")
         self.assertIn("waits for no approval", self.flow("approve", "again", code=1))
         self.flow("go")
-        self.assertIn("no transition `redo`", self.flow("go", "redo", code=1))
-        self.assertIn("step Design", self.flow("go", "rethink"))
+        self.assertIn("does not let you move", self.flow("go", "--to", "Design", "--reason", "no", code=1))
+        self.assertIn("move back with", self.flow("go", code=1))
+        self.assertIn("does not let you move", self.flow("go", "--to", "Review", "--reason", "no", code=1))
+        self.assertIn("step Design", self.flow("go", "--to", "Design", "--reason", "the layout is wrong"))
         self.assertIn("has not approved", self.flow("go", code=1))
 
-    def test_a_failure_leads_to_its_step_and_an_off_path_one_returns(self):
-        text = FLOW.replace("    approve: [Design, Review]\n", "    steps: [Design, Make, Review]\n    approve: [Design, Review]\n    post_fail: {Make: Mend, Review: Make}\n")
-        text += "  - name: Mend\n    instruction: Mend the pages.\n"
+    def test_a_failure_leads_to_its_target_and_an_off_path_step_returns(self):
+        text = FLOW.replace("    on_fail: _AGENT_INPUT_\n", "    on_fail: Mend\n")
+        text += "  - name: Mend\n    instruction: Mend the pages.\n    on_fail: _USER_INPUT_\n"
         self.definition.write_text(text, encoding="utf-8")
         self.begin()
         self.flow("approve", "fine")
@@ -145,8 +149,18 @@ class Flow(unittest.TestCase):
         self.make_pages()
         self.flow("go")
         self.assertIn("You are now in Make", self.flow("go", "--failed", "a page is crooked", code=1))
-        self.assertIn("a page is crooked", self.extension()["flow"]["log"][-1]["text"])
         self.assertIn("step Review", self.flow("go"))
+
+    def test_user_input_stops_the_work_until_the_user_chose(self):
+        text = FLOW.replace("    on_fail: _AGENT_INPUT_\n", "    on_fail: _USER_INPUT_\n")
+        self.definition.write_text(text, encoding="utf-8")
+        self.begin()
+        self.flow("approve", "fine")
+        self.flow("go")
+        self.assertIn("Ask the user", self.flow("go", code=1))
+        self.assertIn("waits for the user", self.flow("go", code=1))
+        self.run_script("update", "--agent", "Tester")
+        self.assertIn("step Review", self.flow("go", "--to", "Review", "--reason", "skip it"))
 
     def test_an_outcome_asks_for_a_result_and_a_person_sees_it(self):
         text = FLOW.replace("- name: Design\n", "- name: Design\n    outcome: A design.\n    verify_agent: Read it again.\n")
@@ -188,10 +202,10 @@ class Flow(unittest.TestCase):
         plan = json.loads((self.folder / ".transparent-agent/progress.json").read_text(encoding="utf-8"))["plan"]
         self.assertEqual([part["name"] for part in plan], ["Sort pictures", "Print", "Show it"])
 
-    def test_a_flow_has_only_its_own_steps_and_exits(self):
+    def test_a_flow_has_only_its_own_steps(self):
         said = self.begin("Quick")
         self.assertIn("step Make", said)
-        self.assertNotIn("rethink", said)
+        self.assertNotIn("Design", said)
         self.assertEqual(self.stages(), {"Make": "current", "Review": "next"})
         self.assertEqual(self.extension()["flow"]["data"], {"seen": "Quick"})
 
@@ -217,12 +231,12 @@ class Flow(unittest.TestCase):
         self.flow("approve", "nice")
         self.flow("go")
         self.run_script("finish", "--agent", "Tester")
-        self.assertIn("take-over", self.flow("go", "redo", code=1))
+        self.assertIn("take-over", self.flow("go", "--to", "Make", "--reason", "again", code=1))
         self.run_script("take-over", "--agent", "Tester")
         # Reopened work says what it does next, as any other.
-        self.assertIn("the plan has no current part", self.flow("go", "redo", code=1))
+        self.assertIn("the plan has no current part", self.flow("go", "--to", "Make", "--reason", "again", code=1))
         self.run_script("update", "--plan", "Print again", "--agent", "Tester")
-        self.assertIn("step Make", self.flow("go", "redo"))
+        self.assertIn("step Make", self.flow("go", "--to", "Make", "--reason", "again"))
         self.assertNotIn("finishedAt", self.extension()["flow"])
 
     def test_a_flow_that_is_given_up_does_not_look_finished(self):
@@ -240,7 +254,6 @@ class Flow(unittest.TestCase):
     def test_a_record_is_reminded_after_its_step_and_checked_before_each_step(self):
         notebook = self.notebook()
         self.begin()
-        self.run_script("extension", notebook, "show", "--agent", "Tester")
         self.assertIn("picks: nothing yet", self.run_script("extension", notebook, "show", "--agent", "Tester"))
         self.assertIn("is a log", self.run_script("extension", notebook, "set", "picks", "one", "--agent", "Tester", code=1))
         self.flow("approve", "fine")
@@ -250,16 +263,16 @@ class Flow(unittest.TestCase):
         self.run_script("extension", notebook, "add", "picks", "IMG_1 for the cover", "--agent", "Tester")
         self.assertIn("step Make", self.flow())
         self.run_script("extension", notebook, "set", "pages", "Three pages", "--agent", "Tester")
-        # An agent that breaks the state file by hand: the next command restores the last step.
+        # An agent that breaks the state file by hand: the next command restores that file.
         file = self.folder / ".transparent-agent/progress.album-notes.json"
         broken = json.loads(file.read_text(encoding="utf-8"))
         broken["values"]["pages"] = "a bare string"
         file.write_text(json.dumps(broken), encoding="utf-8")
         said = self.flow("go", code=1)
-        self.assertIn("restored to the state before the last step", said)
-        # The step that made Make current is undone with everything written after it began.
-        self.assertEqual(self.extension_of("album-notes")["values"], {})
-        self.assertIn("step Design", self.flow())
+        self.assertIn("was restored to what this script last wrote", said)
+        # Only the broken file goes back: the flow and the other values stay.
+        self.assertEqual(sorted(self.extension_of("album-notes")["values"]), ["pages", "picks"])
+        self.assertIn("step Make", self.flow())
 
     def extension_of(self, name):
         return json.loads((self.folder / f".transparent-agent/progress.{name}.json").read_text(encoding="utf-8"))
@@ -269,8 +282,8 @@ class Flow(unittest.TestCase):
         for right, wrong, said in (
             ("steps: [Make, Review]", "steps: [Mkae]", "unknown step `Mkae`"),
             ("approve: [Review]", "approve: [Design]", "none of its steps"),
-            ("redo: Make", "redo: Mkae", "unknown step `Mkae`"),
-            ("transitions: {redo", "exit: {redo", "unexpected field 'exit'"),
+            ("on_fail: Make", "on_fail: Mkae", "unknown step `Mkae`"),
+            ("on_fail: Make", "exit: Make", "unexpected field 'exit'"),
             ("    instruction: Make the pages.\n", "", "missing required field 'instruction'"),
             ("macos: python3 ./checks.py began", "mac: python3 ./checks.py began", "does not match any allowed schema"),
             ("name: Review", "name: Make", "two steps are named `Make`"),

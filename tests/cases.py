@@ -51,7 +51,7 @@ PROGRESS_VALID = {
     "unknown field": {**MINIMAL, "somethingLater": [1]},
 }
 PROGRESS_INVALID = {
-    "later format": {**MINIMAL, "format": 2},
+    "later format": {**MINIMAL, "format": 3},
     "no task": {name: value for name, value in MINIMAL.items() if name != "task"},
     "two-line task": {**MINIMAL, "task": "Sort\nthen copy"},
     "local time": {**MINIMAL, "updatedAt": "2026-12-15T17:20:00+01:00"},

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/an-dr/transparent-agent/main/schema/progress.schema.json",
   "title": "Transparent Agent progress file",
-  "description": "What an AI agent is doing in a workspace: the file .transparent-agent/progress.json, format 1. Fields this schema does not name are allowed, and readers ignore them.",
+  "description": "What an AI agent is doing in a workspace: the file .transparent-agent/progress.json, format 2, or 1 as written before. Fields this schema does not name are allowed, and readers ignore them.",
   "type": "object",
   "required": [
     "format",
@@ -13,7 +13,7 @@
   "properties": {
     "format": {
       "description": "Version of the standard's format.",
-      "const": 1
+      "enum": [1, 2]
     },
     "task": {
       "description": "The work in one line.",

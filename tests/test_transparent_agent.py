@@ -3,7 +3,6 @@
 Run with `python -m unittest discover -s tests`.
 """
 
-import importlib.util
 import json
 import os
 import re
@@ -16,6 +15,8 @@ import urllib.request
 from pathlib import Path
 
 import cases
+
+from environment import isolated
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "plugins/transparent-agent/skills/transparent-agent/scripts/transparent_agent.py"
@@ -41,8 +42,7 @@ class TransparentAgent(unittest.TestCase):
         self.folder = Path(folder.name).resolve()
         self.progress = self.folder / ".transparent-agent/progress.json"
         self.agents = self.folder / "AGENTS.md"
-        # The temporary folder must not count as part of a repository around it.
-        self.environment = {**os.environ, "GIT_CEILING_DIRECTORIES": str(self.folder.parent)}
+        self.environment = isolated(self.folder)
 
     def run_script(self, *arguments, code=0, agent="Tester"):
         if arguments[0] in NAMED and "--agent" not in arguments and agent is not None:
@@ -58,7 +58,7 @@ class TransparentAgent(unittest.TestCase):
         return done.stdout + done.stderr
 
     def git(self, *arguments):
-        subprocess.run(["git", *arguments], cwd=self.folder, check=True, capture_output=True)
+        subprocess.run(["git", *arguments], cwd=self.folder, env=self.environment, check=True, capture_output=True)
 
     def read(self):
         return json.loads(self.progress.read_text(encoding="utf-8"))
@@ -185,7 +185,7 @@ class TransparentAgent(unittest.TestCase):
         files = {
             "2026-01-02T03-04-05Z": old,
             "2026-01-02T03-04-06Z": {**old, "state": "waiting", "waitingFor": ["Which?"]},
-            "2026-01-02T03-04-07Z": {**old, "format": 2},
+            "2026-01-02T03-04-07Z": {**old, "format": 3},
             "backup": old,
         }
         for name, progress in files.items():
@@ -738,7 +738,7 @@ class TransparentAgent(unittest.TestCase):
         self.progress.parent.mkdir()
         for broken, named in (
             ("{", "cannot be read"),
-            ('{"format": 2}', "format 2"),
+            ('{"format": 3}', "format 3"),
             ('{"format": 1, "state": "waiting", "updatedAt": "today"}', "waitingFor"),
             ('{"format": 1, "plan": [{"name": "A"}]}', "`plan`"),
         ):
@@ -815,7 +815,7 @@ class Version(unittest.TestCase):
         self.assertIn(f"## [skill-v{version}]", read("CHANGELOG.md"))
         done = subprocess.run([sys.executable, str(SCRIPT), "--version"], capture_output=True, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(done.stdout.strip(), f"transparent-agent skill {version} (spec {spec_version}, format 1)")
+        self.assertEqual(done.stdout.strip(), f"transparent-agent skill {version} (spec {spec_version}, format 2)")
 
 
 class Schema(unittest.TestCase):

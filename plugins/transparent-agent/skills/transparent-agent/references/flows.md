@@ -1,6 +1,6 @@
 # Flows
 
-A flow is a workflow in one YAML file: a list of steps, each with an instruction for the agent. `transparent-agent` shows the agent one step at a time and does not let it skip an approval or a check. The [specification](https://github.com/an-dr/transparent-agent/blob/v1.1.0/SPECIFICATION.md#flows) defines the format in full.
+A flow is a workflow in one YAML file: a list of steps, each with an instruction for the agent. `transparent-agent` shows the agent one step at a time and does not let it skip an approval or a check. The [specification](https://github.com/an-dr/transparent-agent/blob/v2.0.0/SPECIFICATION.md#flows) defines the format in full.
 
 ## Write one
 
@@ -12,7 +12,6 @@ flows:
   Feature:
     steps: [Branch, Draft PR, Implement, Review, Finalize PR, Verify CI]
     approve: [Review]
-    post_fail: {Review: Implement, Verify CI: Rework}
 
 steps:
   - name: Branch
@@ -42,6 +41,7 @@ steps:
 
   - name: Review
     verify_cmd: [git diff --quiet HEAD]      # everything is committed
+    on_fail: Implement
     instruction: Show the person the diff.
 
   - name: Finalize PR
@@ -55,10 +55,11 @@ steps:
   - name: Verify CI
     plan_entries: [Get CI green]
     verify_cmd: [gh pr checks --watch]       # waits, and fails when a check fails
+    on_fail: Rework
     instruction: Wait for CI.
 
   - name: Rework                           # no flow lists it: only a failure leads here
-    transitions: {redesign: Implement}     # named transition to another step
+    on_fail: _USER_INPUT_     # stuck: the user decides what is next
     instruction: Read what CI reported, fix it, commit, and push.
 ```
 
@@ -72,25 +73,38 @@ That is a complete flow. The agent goes from step to step in this order. The use
 | `flow <file> start [--flow <name>]` | begins, after `start --plan` began the work                     |
 | `flow <file> go`                    | goes to the next step; after the last one, the flow is finished |
 | `flow <file> go --result "<line>"`  | the same, for a step with an `outcome`: what was produced       |
-| `flow <file> go --failed "<why>"`   | your verification failed: go to the `post_fail` step          |
-| `flow <file> go <exit>`             | takes another exit of the step, such as `redesign`                  |
+| `flow <file> go --failed "<why>"`   | your verification failed: go where `on_fail` leads              |
+| `flow <file> go --to <step> --reason "<why>"` | moves elsewhere, when a choice is open or the flow is finished |
 | `flow <file> approve "<words>"`     | records the user's own words that approve the step              |
 | `flow <file> note "<line>"`         | keeps a line for later: a request, a decision, a result         |
 
 All but the first take `--agent`. The YAML is read by the PyYAML that comes with the script, so nothing is installed.
 
 - **`go` is refused** while the step waits for an approval, a gate fails, or the work waits for the user.
-- **A named exit needs neither approval nor gates**, so use one to go back, never to go on.
+- **Failing is always possible.** Approval and gates hold back success only.
 - **An approval counts once.** Whoever comes back to the step asks again.
 - **A flow is the route, the [plan](#the-plan) is that route filled in.** The [progress file](rules.md) holds the concrete steps of this work, such as "Draw the status bar", and also questions (`wait`) and the agent's own choices (`decide`). The flow holds only its own steps. `go` is refused while the plan has no current part.
 - `finish` refuses while the flow is unfinished. Work that is given up ends with `finish --unfinished`.
 - `start --flow <other> --replace` changes to another flow, once the user agrees. It begins at the first step and keeps the notes.
 
+## Where a step leads
+
+| Target          | Meaning                                                        |
+| --------------- | -------------------------------------------------------------- |
+| `_NEXT_`        | the next step of the flow; after the last, it is finished      |
+| `_RETURN_`      | the step come from                                             |
+| `_SELF_`        | stay, fix, and try again                                       |
+| `_USER_INPUT_`  | stop and wait; the user decides what is next                   |
+| `_AGENT_INPUT_` | the agent fixes it here or picks an earlier step, and says why |
+| `_END_`         | end the flow                                                   |
+
+A step that no flow lists is reached only as a target, and `_NEXT_` returns from it. There are no loops in a flow: work that repeats is listed in the plan and done inside one step.
+
 ## The plan
 
-A flow's steps say in what order work goes. The plan says what this work does in each, in smaller steps, so it is always the longer of the two. A step declares what it adds with `plan`, as `Branch` and `Implement` do above.
+A flow's steps say in what order work goes. The plan says what this work does in each, in smaller steps, so it is always the longer of the two. A step declares what it adds with `plan_entries`, as `Branch` and `Implement` do above.
 
-- `flow start` writes these lines into the plan, in the order of the steps.
+- `flow start` writes these entries into the plan, in the order of the steps. They replace what was not done, and it says which parts went.
 - The agent replaces each entry marked `need_clarification: true` with real steps as soon as it knows them.
 - A step with `require_clarified_plan: true` cannot be left while any unfinished plan entry still needs clarification. Put it on the last step before the building starts.
 
@@ -118,7 +132,6 @@ In `flows.<name>`, one entry for each flow:
 | ---------- | -------- | -------------------------------------------------------- |
 | `steps`    | yes      | its steps, in order                                      |
 | `approve`  | no       | the steps the user approves                              |
-| `post_fail` | no     | where a failed verification of a step leads: `{<step>: <step>}` |
 | `verify_cmd` | no       | commands that must pass before the flow starts           |
 
 In `steps`, one entry for each step:
@@ -129,14 +142,15 @@ In `steps`, one entry for each step:
 | `instruction`   | yes      | what the agent does, and which skill it uses when                                  |
 | `outcome`       | no       | what must exist when the step is done; `go` then needs `--result`                  |
 | `verify_agent`  | no       | how the agent confirms the outcome                                                 |
-| `transitions`            | no       | named transitions to other steps: `{<name>: <step>}`; one to a step the flow does not have is left out |
 | `verify_cmd`             | no       | commands that must pass before `go`                                                                    |
+| `on_success`             | no       | where `go` leads: a step or a codeword; default `_NEXT_`                                               |
+| `on_fail`                | no       | where a failure leads; default `_SELF_`                                                                |
 | `plan_entries`           | no       | plan entries this step adds when the flow starts (strings or `{name, need_clarification}`)             |
 | `require_clarified_plan` | no       | `true` when `go` waits until no unfinished plan entry needs clarification                              |
 
 ## Records
 
-An extension can define the values the work keeps, in YAML: see [records](https://github.com/an-dr/transparent-agent/blob/main/SPECIFICATION.md#records) in the specification. After each `go`, the engine lists the values that were due and are not written; it never blocks on them. Before each command, the state is checked, and a broken state goes back to `.transparent-agent/snapshot`, which holds the state before the last step.
+An extension can define the values the work keeps, in YAML: see [records](https://github.com/an-dr/transparent-agent/blob/main/SPECIFICATION.md#records) in the specification. After each `go`, the engine lists the values that were due and are not written; it never blocks on them. Before each command, the state is checked, and a broken file goes back to what was last written, kept in `.transparent-agent/snapshot`; the broken one stays beside it as `<file>.broken`. The commands are in [extensions.md](extensions.md#records).
 
 ## Several flows in one file
 
@@ -145,6 +159,7 @@ Flows can share steps. Each lists the ones it uses and what the user approves:
 ```yaml
 flows:
   Feature:
+    steps: [Branch, Draft PR, Implement, Review, Finalize PR, Verify CI]
     approve: [Review]
   Quick:
     steps: [Branch, Implement, Review]
@@ -152,6 +167,8 @@ flows:
 ```
 
 ## Gates
+
+**A flow file is code.** Its commands run with the permissions of whoever runs the flow, so read a flow you did not write before you start it.
 
 `outcome` and `verify_agent` are prose, which the agent judges. A gate is what a program can prove: `verify_cmd` lists commands that are run for the agent, which goes on only when each exits with 0.
 

@@ -15,16 +15,20 @@ import shutil
 import sys
 import textwrap
 import time
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-FORMAT = 1
+# What this viewer reads.
+FORMATS = (1, 2)
 STALE_AFTER = timedelta(minutes=30)
 SAME_STEP_AFTER = timedelta(minutes=15)
 NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 RECORD = re.compile(r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ(-\d+)?")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 BROKEN = (ValueError, KeyError, TypeError, AttributeError)
+# A path that leaves the workspace, which a reader ignores.
+OUTSIDE = re.compile(r"^/|^[A-Za-z]:|\\|(^|/)\.\.(/|$)")
 
 
 class Palette:
@@ -66,8 +70,34 @@ def plain(value):
     return "".join(ch if ch.isprintable() else " " for ch in str(value))
 
 
+def char_width(char):
+    """The columns a character takes in a terminal."""
+    if unicodedata.combining(char) or unicodedata.category(char) == "Cf":
+        return 0
+    return 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
+
+
 def visible_len(text):
-    return len(ANSI.sub("", text))
+    return sum(map(char_width, ANSI.sub("", text)))
+
+
+def clip(text, width):
+    """The line cut to the columns it may take, its styling kept whole."""
+    if visible_len(text) <= width:
+        return text
+    out, used, place = [], 0, 0
+    while place < len(text):
+        style = ANSI.match(text, place)
+        if style:
+            out.append(style.group())
+            place = style.end()
+            continue
+        used += char_width(text[place])
+        if used > width - 1:
+            break
+        out.append(text[place])
+        place += 1
+    return "".join(out) + "…" + ("\x1b[0m" if "\x1b" in text else "")
 
 
 def pad_right(text, width):
@@ -119,9 +149,9 @@ def box(title, body_lines, width, pal, accent=None, right_label=""):
     """Draws a rounded-corner card of exact outer width `width`."""
     inner = max(20, width - 4)
     color = accent or pal.border
-    left_head = f" {plain(title)} " if title else ""
     right_head = f" {plain(right_label)} " if right_label else ""
-    fill = max(1, width - 2 - len(left_head) - len(right_head) - 2)
+    left_head = clip(f" {plain(title)} ", max(4, width - 5 - visible_len(right_head))) if title else ""
+    fill = max(1, width - 2 - visible_len(left_head) - visible_len(right_head) - 2)
     top = (
         color("╭─")
         + (pal.bold(left_head) if left_head else "")
@@ -131,7 +161,7 @@ def box(title, body_lines, width, pal, accent=None, right_label=""):
     )
     out = [top]
     for line in body_lines:
-        out.append(color("│ ") + pad_right(line, inner) + color(" │"))
+        out.append(color("│ ") + pad_right(clip(line, inner), inner) + color(" │"))
     out.append(color("╰" + "─" * (width - 2) + "╯"))
     return out
 
@@ -210,6 +240,8 @@ def render_plan(progress, inner, pal, max_steps=14):
                 lines.append(lead + segment + tail)
 
         for shot in part.get("screenshots") or []:
+            if OUTSIDE.search(str(shot)):
+                continue
             lead = " " * len(prefix_plain)
             lines += [pal.dim(seg) for seg in wrap_plain(f"Screenshot: {plain(shot)}", inner, lead)]
 
@@ -312,7 +344,7 @@ def summarize_entry(folder, record=None):
     target = folder if record is None else folder / "history" / record
     try:
         data = json.loads((target / "progress.json").read_bytes().decode("utf-8", errors="replace"))
-        if not isinstance(data, dict) or data.get("format") != FORMAT:
+        if not isinstance(data, dict) or data.get("format") not in FORMATS:
             return ("ERROR", "unreadable progress.json")
         task = plain(data.get("task", ""))
         state = plain(data.get("state", ""))
@@ -399,12 +431,12 @@ def render(folder, width, height, pal, now=None, full_plan=True, record=None):
 
     try:
         progress = json.loads(raw)
-        if not isinstance(progress, dict) or progress.get("format") != FORMAT:
+        if not isinstance(progress, dict) or progress.get("format") not in FORMATS:
             fmt = progress.get("format") if isinstance(progress, dict) else "?"
             return (
                 box(
                     "Transparent Agent",
-                    [pal.red(f"Cannot read progress.json: unsupported format {plain(fmt)} (expected {FORMAT}).")],
+                    [pal.red(f"Cannot read progress.json: unsupported format {plain(fmt)} (expected {' or '.join(map(str, FORMATS))}).")],
                     width,
                     pal,
                     accent=pal.red,
@@ -562,6 +594,31 @@ def render(folder, width, height, pal, now=None, full_plan=True, record=None):
     return out, anchors
 
 
+SEQUENCES = {"A": "up", "B": "down", "H": "home", "F": "end", "1~": "home", "4~": "end", "5~": "pgup", "6~": "pgdn", "7~": "home", "8~": "end"}
+
+
+def key_name(pressed):
+    """The key that a terminal sent, or None for one the viewer does not use."""
+    if pressed == "\x1b":
+        return "esc"
+    if pressed.startswith(("\x1b[", "\x1bO")):
+        return SEQUENCES.get(pressed[2:])
+    if pressed[:1] in ("q", "Q", "\x03"):
+        return "quit"
+    return pressed[:1] or None
+
+
+def safe(draw, folder, width, pal):
+    """The drawing, or a card that says a state file cannot be read."""
+    try:
+        return draw()
+    except OSError:
+        raise
+    except Exception as error:  # Any shape a file may have must not end the viewer.
+        text = f"Cannot read the state in {folder}: {type(error).__name__}: {error}"
+        return box("Transparent Agent", [pal.red(line) for line in wrap_plain(text, max(20, width - 4))], width, pal, accent=pal.red), {}
+
+
 def read_key(timeout):
     """Waits up to `timeout` seconds for one navigation key, or returns None."""
     if not sys.stdin.isatty():
@@ -599,24 +656,15 @@ def read_key(timeout):
     old = termios.tcgetattr(fd)
     try:
         tty.setcbreak(fd)
-        ready, _, _ = select.select([sys.stdin], [], [], timeout)
+        ready, _, _ = select.select([fd], [], [], timeout)
         if not ready:
             return None
-        ch = sys.stdin.read(1)
-        if ch == "\x1b":
-            if not select.select([sys.stdin], [], [], 0.03)[0]:
-                return "esc"
-            seq = sys.stdin.read(1)
-            if seq == "[" and select.select([sys.stdin], [], [], 0.03)[0]:
-                code = sys.stdin.read(1)
-                if code in ("5", "6") and select.select([sys.stdin], [], [], 0.03)[0]:
-                    sys.stdin.read(1)  # trailing '~'
-                    return "pgup" if code == "5" else "pgdn"
-                return {"A": "up", "B": "down", "H": "home", "F": "end"}.get(code)
-            return None
-        if ch in ("q", "Q", "\x03"):
-            return "quit"
-        return ch
+        # From the descriptor: a buffered read would take the whole sequence of
+        # an arrow key, and the rest of it would then seem never to have come.
+        pressed = os.read(fd, 32).decode("utf-8", errors="replace")
+        if pressed == "\x1b" and select.select([fd], [], [], 0.03)[0]:
+            pressed += os.read(fd, 32).decode("utf-8", errors="replace")
+        return key_name(pressed)
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
@@ -625,13 +673,15 @@ def run_tui(folder, interval, once, record=None):
     sys.stdout.reconfigure(encoding="utf-8")
     is_tty = sys.stdout.isatty()
     use_color = is_tty and "NO_COLOR" not in os.environ
-    if use_color and os.name == "nt":
+    # The screen codes need this too, not only the colours.
+    if is_tty and os.name == "nt":
         os.system("")
     pal = Palette(use_color)
 
     if once or not is_tty:
         size = shutil.get_terminal_size(fallback=(96, 36))
-        lines, _ = render(folder, size.columns - 1, size.lines, pal, full_plan=True, record=record)
+        width = size.columns - 1
+        lines, _ = safe(lambda: render(folder, width, size.lines, pal, full_plan=True, record=record), folder, width, pal)
         print("\n".join(lines), flush=True)
         return
 
@@ -655,7 +705,8 @@ def run_tui(folder, interval, once, record=None):
                 if picking:
                     lines, anchors = render_history(folder, size.columns - 1, pal, selected=selected, active_record=active_record)
                 else:
-                    lines, anchors = render(folder, size.columns - 1, size.lines, pal, full_plan=True, record=active_record)
+                    width = size.columns - 1
+                    lines, anchors = safe(lambda: render(folder, width, size.lines, pal, full_plan=True, record=active_record), folder, width, pal)
             except OSError:
                 if read_key(interval) == "quit":
                     break
@@ -683,7 +734,7 @@ def run_tui(folder, interval, once, record=None):
                 hints = pal.dim(f"↑↓/jk Scroll · f Follow · h History · [/] Switch{back_hint} · q Quit")
                 footer = f"  {pal.dim(pos)}  {mode_tag}  ·  {hints}"
 
-            frame = "\n".join([*visible, "", footer])
+            frame = "\n".join([*visible, "", clip(footer, size.columns - 1)])
             if frame != last_frame:
                 sys.stdout.write("\x1b[H\x1b[2J" + frame)
                 sys.stdout.flush()

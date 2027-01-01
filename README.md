@@ -12,8 +12,6 @@ It works in any folder — a code repository or a plain directory — and with a
 
 ## Why use it
 
-- **One shared plan and live tracker** — Concrete steps, `[TBD: …]` placeholders, current step status and age, screenshots, and what blocks on a person live in one file any terminal UI, editor, or other agent can read.
-- **Accountable decisions and handovers** — Every write carries the running tool's name (`--agent`), and `decisions` records only choices and assumptions the agent made without you — never buried under your own answers.
 - **Readable history across sessions** — Finished, stale, and replaced tasks move to `.transparent-agent/history/` instead of being overwritten, so people and future agents can inspect past plans and decisions (`history`, `status --record <name>`) or resume them (`take-over --record <name>`).
 - **Schema-validated extensions** — Any workflow skill can add its own stages, counters, or structured state by shipping a JSON Schema and submitting updates through `transparent-agent` — no custom reporting scripts required.
 - **Workflows as data** — A skill can define its workflow in [one YAML file](plugins/transparent-agent/skills/transparent-agent/references/flows.md): steps with instructions, approvals, and gates. The agent gets one step at a time and cannot skip an approval.
@@ -41,7 +39,7 @@ You need Python 3.9 or later and an AI agent that loads skills. That is also eno
 1. **Install the skill:** copy `plugins/transparent-agent/skills/transparent-agent/` into your agent's skills directory (for example `~/.claude/skills/` for Claude Code), and add one line to the instructions it always loads (`AGENTS.md` or `CLAUDE.md`):
 
    ```text
-   Plan, track, and report multi-step work with the transparent-agent skill.
+   Report work of several steps with the transparent-agent skill.
    ```
 
 2. **Start a multi-step task** in any folder. The agent plans the work, updates progress as it moves, records its own assumptions, and pauses cleanly when it needs an answer.
@@ -59,7 +57,7 @@ You need Python 3.9 or later and an AI agent that loads skills. That is also eno
 | To                                             | Take                                                                                                                                                                                                      |
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | teach an agent the standard                    | [plugins/transparent-agent/](plugins/transparent-agent/plugin.json), an [Agent Plugins](https://agent-plugins.org/) package with the skill and script                                                     |
-| show progress in your application              | [what a reader does](SPECIFICATION.md#what-a-reader-does), with [open-progress.py](plugins/transparent-agent/skills/transparent-agent/assets/open-progress.py) as a reference reader                      |
+| show progress in your application              | [what a reader does](SPECIFICATION.md#reader-requirements), with [open-progress.py](plugins/transparent-agent/skills/transparent-agent/assets/open-progress.py) as a reference reader                      |
 | validate files you read or write               | JSON Schemas for [the progress file](schema/progress.schema.json), [an extension](schema/extension.schema.json), and [a flow](plugins/transparent-agent/skills/transparent-agent/assets/flow.schema.json) |
 | write a workflow as a flow file                | [Flows](SPECIFICATION.md#flows) in the specification, with a full example                                                                                                                                 |
 | extend it from another skill or workflow       | [extension principles and guide](plugins/transparent-agent/skills/transparent-agent/references/extensions.md), with a prose example and schema                                                            |

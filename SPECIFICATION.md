@@ -1,6 +1,6 @@
 # Transparent Agent: specification
 
-**Version:** 1.1.0
+**Version:** 2.0.0
 
 The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHOULD**, **SHOULD NOT**, and **MAY** in this document are to be interpreted as described in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 
@@ -19,7 +19,7 @@ A workspace holds at most one active piece of work at a time. Concurrent work MU
 | [Progress file](#progress-file) | Current task state, plan, open questions, and decisions           | Persists until explicitly cleared by user consent                 |
 | [Earlier work](#earlier-work)   | Archived snapshots of prior work replaced by new work             | Persists until explicitly cleared by user consent                 |
 | [Extensions](#extensions)       | Tool- or workflow-specific state and display items                | Matches the work lifecycle, or longer when `keep: true`           |
-| [Flows](#flows)                 | Declarative YAML workflow definition (steps, gates, transitions)  | Owned by the defining workflow or tool, outside `.transparent-agent/` |
+| [Flows](#flows)                 | Declarative YAML workflow definition (steps, gates, targets)    | Owned by the defining workflow or tool, outside `.transparent-agent/` |
 
 The progress file is the sole authority on whether work is active: work is active if and only if `.transparent-agent/progress.json` exists and its `state` is not `finished`. Files under `.transparent-agent/` represent work in progress and MUST NOT be committed to a default/main branch.
 
@@ -35,15 +35,16 @@ The progress file is the sole authority on whether work is active: work is activ
 - **Attribution:** Every writer updating an active progress file MUST set `agent` to its own name.
 - **Decisions:** `decisions` MUST record only autonomous choices or unchecked assumptions made without the user. User instructions, answers, and approvals MUST NOT be placed in `decisions`.
 - **Security:** Writers MUST NOT place secrets or credentials in any progress file, extension, or screenshot.
-- **Take over:** Resuming active or finished work MUST preserve `task`, `plan`, `decisions`, and `waitingFor`, update `agent` to the resuming writer's name, set `state` to `working`, and remove `finishedAt`. Resuming an archived record MUST move its files back into `.transparent-agent/` after archiving any finished or stale current work.
+- **Take over:** Resuming active or finished work MUST preserve `task`, `plan`, `decisions`, and `waitingFor`, update `agent` to the resuming writer's name, and, when the work was finished, set `state` to `working` and remove `finishedAt`; waiting work stays `waiting`. Resuming an archived record MUST move its files back into `.transparent-agent/` after archiving any finished or stale current work.
 - **Finish:** Work MUST NOT be marked `finished` while any `plan` entry has `state: "next"` unless the work is explicitly abandoned. On finish, a writer MUST set `state` to `finished`, set `finishedAt`, and remove `waitingFor`, `step`, and `stepSince`. On abandonment, unfinished entries (including the active one) MUST be set to `next`. Finished files MUST be retained until cleared.
-- **Clear:** A writer MUST NOT delete finished work or archived records without explicit user consent, and MUST NOT delete active work. Clearing deletes the progress file, workspace screenshots under `.transparent-agent/screenshots/`, extensions without `keep: true`, and removes `.transparent-agent/` if empty.
+- **Clear:** A writer MUST NOT delete finished work or archived records without explicit user consent, and MUST NOT delete active work, nor a progress file it cannot read. Clearing deletes the progress file, workspace screenshots under `.transparent-agent/screenshots/`, extensions without `keep: true`, and removes `.transparent-agent/` if empty.
 
 ## Reader requirements
 
 - **Absent or finished:** If `.transparent-agent/progress.json` does not exist, or has `state: "finished"`, no work is active. Finished work SHOULD still be displayed with its decisions until cleared.
 - **Staleness:** If `state` is `working` and `updatedAt` is older than 30 minutes, a reader SHOULD display the work as stale with its age. Work with `state: "waiting"` is never stale.
 - **Step age:** If `state` is `working` and `stepSince` is 15 minutes old or older, a reader SHOULD display how long the current step has remained unchanged. Step age alone does not make work stale.
+- **Format 1:** A `2.x` writer or reader MUST also read format `1`, which has the same fields. A writer writes it back as format `2`.
 - **Unknown format or parse error:** If `format` is unsupported or the JSON cannot be parsed, a reader MUST report that the file cannot be read and MUST NOT modify it.
 - **Forward compatibility:** Readers MUST ignore unknown fields.
 - **Untrusted text:** All text fields are writer-generated. Readers MUST render them as plain text and MUST NOT execute or interpret them as commands or markup.
@@ -60,7 +61,7 @@ Normative schema: [progress.schema.json](schema/progress.schema.json) (JSON Sche
 
 | Field        | Required | Type            | Description                                                                                                                                                                                                       |
 | ------------ | -------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `format`     | yes      | integer         | Format version, `1`                                                                                                                                                                                               |
+| `format`     | yes      | integer         | Format version, `2`                                                                                                                                                                                               |
 | `task`       | yes      | string          | Single-line description of the work                                                                                                                                                                               |
 | `doneWhen`   | no       | string or list  | Completion criteria: one line, or a non-empty list of single-line conditions                                                                                                                                      |
 | `state`      | yes      | string          | `working`, `waiting`, or `finished`                                                                                                                                                                               |
@@ -144,7 +145,6 @@ Each entry in `flows.<name>`:
 | ------------ | -------- | ---------------- | --------------------------------------------------------------------------------------- |
 | `steps`      | yes      | list of strings  | Ordered step names belonging to this flow; every name MUST exist in top-level `steps`   |
 | `approve`    | no       | list of strings  | Subset of `steps` requiring user approval before advancing                              |
-| `post_fail`  | no       | mapping          | Maps a step in `steps` to the target step entered when verification fails               |
 | `verify_cmd` | no       | list of commands | Commands that MUST exit 0 before the flow starts                                        |
 
 Each entry in `steps`:
@@ -155,8 +155,9 @@ Each entry in `steps`:
 | `instruction`            | yes      | string           | Instructions for the step                                                                         |
 | `outcome`                | no       | string           | Expected artifact or state; advancing requires a one-line result                                  |
 | `verify_agent`           | no       | string           | Verification criteria evaluated by the agent                                                      |
-| `transitions`            | no       | mapping          | Named transitions `{<name>: <target_step>}` bypassing approvals and gates                         |
 | `verify_cmd`             | no       | list of commands | Commands that MUST exit 0 before advancing                                                        |
+| `on_success`             | no       | string           | Target when `go` passes; default `_NEXT_`                                                          |
+| `on_fail`                | no       | string           | Target when verification fails; default `_SELF_`                                                  |
 | `plan_entries`           | no       | list             | Plan entries added when the flow starts: string or `{name, need_clarification?: boolean}`         |
 | `require_clarified_plan` | no       | boolean          | When `true`, advancing is refused while any unfinished plan entry has `needClarification: true`   |
 
@@ -165,11 +166,13 @@ A **command** is either a single-line string (run on all platforms) or a mapping
 #### Execution rules
 
 - **Advancing (`go`):** Moves to the next step in `flows.<name>.steps`, or finishes the flow at the last step. Advancing MUST be refused if `progress.json` is `waiting`, if any `verify_cmd` fails, if an `approve` step lacks approval, if `require_clarified_plan` is `true` and an unfinished plan entry has `needClarification: true`, or if `outcome` is set and no result is supplied.
-- **Failure routing (`post_fail`):** If a `verify_cmd` fails or the agent reports verification failure (`go --failed "<reason>"`), and the step is in `post_fail`, the runner MUST move to the mapped target step. If the target is not in `flows.<name>.steps` (off-path), advancing from it MUST return to the failed step.
-- **Named transitions (`transitions`):** Moving via a named transition bypasses approval and verification gates. Transitions targeting steps outside the active flow MUST NOT be offered.
+- **Targets:** `on_success` and `on_fail` name a step or a codeword: `_NEXT_` (the next step of the flow; at the last, finish), `_RETURN_` (the step come from; for a step off the path, the one it returns to), `_SELF_` (stay), `_USER_INPUT_` (stop, set the work `waiting`, and let the user choose any step or `_END_`), `_AGENT_INPUT_` (the agent fixes the step or chooses an earlier one, with a reason), and `_END_` (end the flow; on failure, unfinished). A step that the active flow does not have falls back to the default.
+- **Off-path steps:** A step that only a target leads to returns, with `_NEXT_`, to the step that led there.
+- **Failure:** A failing `verify_cmd` and `go --failed "<reason>"` both take `on_fail`. Approval and gates are required for `on_success` only.
+- **Choosing:** `go --to <step> --reason "<why>"` is allowed only after `_USER_INPUT_` or `_AGENT_INPUT_`, or to reopen a finished flow. It needs neither approval nor gates.
 - **Approvals:** An approval records the user's words and applies only to the current visit of the step; re-entering the step clears it.
 - **Gates (`verify_cmd`):** Executed in the workspace (`cmd` on Windows, `sh` elsewhere) with a 10-minute timeout and the flow state as JSON on stdin. Exit code `0` passes; non-zero fails. If stdout is a single JSON object, its keys are merged into `data`. Tokens starting with `./` that match a file beside the flow file resolve to that file.
-- **Plan integration:** When a flow with `plan_entries` starts, those entries replace unfinished plan entries while preserving `done` entries. A flow MUST NOT advance while the plan has no `current` entry. Work MUST NOT be marked `finished` while a flow is unfinished unless abandoned.
+- **Plan integration:** When a flow with `plan_entries` starts, those entries replace unfinished plan entries while preserving `done` entries, and the runner MUST say which parts it replaced. A part that keeps its name keeps `needClarification`. A flow MUST NOT advance while the plan has no `current` entry. Work MUST NOT be marked `finished` while a flow is unfinished unless abandoned.
 
 #### State of a flow
 
@@ -181,6 +184,9 @@ The extension `progress.<name>.json` MUST expose a `flow` display item and store
 | `step`       | yes      | string | Current (or final) step name                                                                                         |
 | `return`     | no       | string | Step to return to after leaving an off-path step                                                                     |
 | `approval`   | no       | string | User's approval text for the current visit                                                                           |
+| `enteredAt`  | no       | string | When the current visit of the step began, RFC 3339 UTC                                                                |
+| `from`       | no       | string | The step come from, which `_RETURN_` names                                                                            |
+| `choose`     | no       | string | `user` or `agent`, while a choice is open                                                                             |
 | `data`       | yes      | object | Key-value data returned by gates                                                                                     |
 | `log`        | yes      | list   | Chronological entries `{at, agent, step, event, text}` (`start`, `go`, `failed`, `result`, `approve`, `note`)        |
 | `finishedAt` | no       | string | Completion timestamp, RFC 3339 UTC                                                                                   |
@@ -198,7 +204,6 @@ flows:
   Feature:
     steps: [Branch, Draft PR, Implement, Review, Finalize PR, Verify CI]
     approve: [Review]
-    post_fail: {Review: Implement, Verify CI: Rework}
   Quick:
     steps: [Branch, Implement, Review]
     approve: [Review]
@@ -231,6 +236,7 @@ steps:
 
   - name: Review
     verify_cmd: [git diff --quiet HEAD]
+    on_fail: Implement
     instruction: Show the person the diff.
 
   - name: Finalize PR
@@ -243,11 +249,12 @@ steps:
 
   - name: Verify CI
     plan_entries: [Get CI green]
+    on_fail: Rework
     verify_cmd: [gh pr checks --watch]
     instruction: Wait for CI.
 
   - name: Rework
-    transitions: {redesign: Implement}
+    on_fail: _USER_INPUT_             # stuck: the user decides what is next
     instruction: Read what CI reported, fix it, commit, and push.
 ```
 
@@ -263,10 +270,10 @@ Branch ──▶ Draft PR ──▶ Implement ──▶ Review ──approved─
 
 #### Specification
 
-An extension MAY declare its fields in YAML (`text` for single-value fields, `log` for append-only lists, each with `instruction` and optional `due` flow steps). Values MUST be reflected in the extension's `items` so generic readers display them.
+An extension MAY declare its fields in YAML: `name`, `title`, optional `keep`, and `fields`, each of `type` `text` (one value) or `log` (append-only list) with an `instruction` and optional `due` flow steps. The [definition schema](plugins/transparent-agent/skills/transparent-agent/assets/extension-definition.schema.json) is the reference. The extension stores the `definition` and the `values`: a `{at, text}` object for a `text` field, a list of them for a `log`. Values MUST be reflected in the extension's `items` so generic readers display them. A value whose field the definition no longer has is kept under `setAside`.
 
 - **Non-blocking reminders:** After each step transition, a runner SHOULD report fields due in the departed step that were not written since it began, and fields due in the entered step. Missing record fields MUST NOT block advancing.
-- **Snapshot and restore:** Before each step transition, a runner SHOULD snapshot the state files to `.transparent-agent/snapshot`. Before executing a command, if a state file fails validation and exists in the snapshot, the runner MUST restore it from the snapshot and refuse the command, reporting what was undone.
+- **Snapshot and restore:** A runner SHOULD keep what it last wrote of the state files in `.transparent-agent/snapshot`, and MUST remove it when the work is replaced or cleared. Before executing a command, if a state file fails validation and exists in the snapshot, the runner MUST restore that file alone, keep the broken one beside it as `<file>.broken`, and refuse the command. It MUST NOT restore over a progress file of an unsupported format or one it cannot parse.
 
 #### Example
 

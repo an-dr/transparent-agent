@@ -1,6 +1,6 @@
 # Rules for a skill or workflow that reports by the standard
 
-The [specification](https://github.com/an-dr/transparent-agent/blob/v1.1.0/SPECIFICATION.md) is the authority; these rules sum up what a skill can get wrong. `transparent-agent` leads reporting: a workflow extends it with prose instructions and a schema rather than replacing it or overriding what these rules require.
+The [specification](https://github.com/an-dr/transparent-agent/blob/v2.0.0/SPECIFICATION.md) is the authority; these rules sum up what a skill can get wrong. `transparent-agent` leads reporting: a workflow extends it with prose instructions and a schema rather than replacing it or overriding what these rules require.
 
 ## For every skill that reports
 
@@ -28,4 +28,4 @@ These rules are derived from the [extension principles](extensions.md).
 | E3   | The extension agrees with the progress file: updated alongside progress, finalized before `finish` with no stage `current`, and never mutated after `finish`.  | two places say different things, and the user believes neither |
 | E4   | The workflow changes only its own extension file and never mutates core progress or another extension.                                                         | it breaks what another tool shows                              |
 | E5   | A file with `keep` is deleted by its owner when it is no longer needed, and rewritten when new work starts.                                                    | old lines stay under every later work                          |
-| E6   | The extension submits updates through `transparent-agent`, with a JSON Schema or as a [flow](flows.md), rather than wrapping, replacing, or forbidding it; on conflict, `transparent-agent` wins. | the extension drifts from the standard or hides violations     |
+| E6   | The extension submits updates through `transparent-agent`, with a JSON Schema, as a [record](extensions.md#records), or as a [flow](flows.md), rather than wrapping, replacing, or forbidding it; on conflict, `transparent-agent` wins. | the extension drifts from the standard or hides violations     |

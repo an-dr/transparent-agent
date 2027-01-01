@@ -46,7 +46,7 @@ class OpenProgressTests(unittest.TestCase):
         lines, _ = self.render()
         self.assertIn("No work is running", "\n".join(lines))
 
-        for bad in ("{", "[]", '{"format": 2}', '{"format": 1, "state": "working"}'):
+        for bad in ("{", "[]", '{"format": 3}', '{"format": 1, "state": "working"}'):
             self.write("progress.json", bad)
             lines, _ = self.render()
             self.assertIn("Cannot read progress.json", "\n".join(lines))
