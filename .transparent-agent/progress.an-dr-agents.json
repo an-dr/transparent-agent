@@ -704,19 +704,19 @@
       "steps": [
         {
           "name": "Branch",
-          "state": "current"
+          "state": "done"
         },
         {
           "name": "Implement",
-          "state": "next"
+          "state": "done"
         },
         {
           "name": "Verify",
-          "state": "next"
+          "state": "done"
         },
         {
           "name": "Commit",
-          "state": "next"
+          "state": "current"
         },
         {
           "name": "Approval",
@@ -727,13 +727,26 @@
           "state": "next"
         }
       ]
+    },
+    {
+      "label": "Branch",
+      "text": "dev force-pushed to origin with the state commit; draft PR into main opened"
+    },
+    {
+      "label": "Implement",
+      "text": "Review findings fixed and success/fail targets built; 76 tests pass"
+    },
+    {
+      "label": "Verify",
+      "text": "76 tests, agents suites 9 of 9, weakening check clean"
     }
   ],
   "flow": {
     "name": "Vibe",
-    "step": "Branch",
+    "step": "Commit",
     "data": {
-      "base": "main"
+      "base": "main",
+      "baseline": "c14de8bc8128e75f34b375d4942d1fd1f9aa5cb9"
     },
     "log": [
       {
@@ -742,8 +755,64 @@
         "step": "Branch",
         "event": "start",
         "text": "Vibe"
+      },
+      {
+        "at": "2027-01-01T20:38:33Z",
+        "agent": "Claude Code",
+        "step": "Branch",
+        "event": "result",
+        "text": "dev force-pushed to origin with the state commit; draft PR into main opened"
+      },
+      {
+        "at": "2027-01-01T20:38:33Z",
+        "agent": "Claude Code",
+        "step": "Branch",
+        "event": "go",
+        "text": "Implement"
+      },
+      {
+        "at": "2027-01-01T20:50:05Z",
+        "agent": "Claude Code",
+        "step": "Implement",
+        "event": "note",
+        "text": "handoff: review fixes are in the working tree of transparent-agent dev, 75 tests pass, uncommitted; agents flow.yaml rename is uncommitted and awaits approval; open: redesign of flow transitions with the user (_NEXT_, _RETURN_, _SELF_, per-iteration steps)"
+      },
+      {
+        "at": "2027-01-01T21:12:59Z",
+        "agent": "Claude Code",
+        "step": "Implement",
+        "event": "result",
+        "text": "Review findings fixed and success/fail targets built; 76 tests pass"
+      },
+      {
+        "at": "2027-01-01T21:12:59Z",
+        "agent": "Claude Code",
+        "step": "Implement",
+        "event": "go",
+        "text": "Verify"
+      },
+      {
+        "at": "2027-01-01T21:13:09Z",
+        "agent": "Claude Code",
+        "step": "Verify",
+        "event": "result",
+        "text": "76 tests, agents suites 9 of 9, weakening check clean"
+      },
+      {
+        "at": "2027-01-01T21:13:09Z",
+        "agent": "Claude Code",
+        "step": "Verify",
+        "event": "go",
+        "text": "Commit"
+      },
+      {
+        "at": "2027-01-01T21:13:13Z",
+        "agent": "Claude Code",
+        "step": "Commit",
+        "event": "note",
+        "text": "handoff: fixes committed as c14de8b on dev; agents flow.yaml change awaits approval; next: CI result, then the user's approval"
       }
     ],
-    "enteredAt": "2027-01-01T20:38:09Z"
+    "enteredAt": "2027-01-01T21:13:09Z"
   }
 }
