@@ -2,8 +2,8 @@
 name: transparent-agent
 description: Plan, track, and read the history of multi-step AI work in any folder through .transparent-agent/progress.json, so people, applications, and other agents share one live record, and review on request whether another skill contradicts this standard. Use as the main planning and tracking skill for work that takes several steps or may wait for the user, when .transparent-agent/progress.json or .transparent-agent/history/ exists, or when AGENTS.md has an "AI work in progress" section.
 metadata:
-  version: "2.1.0"
-  spec-version: "0.11.0"
+  version: "2.0.0"
+  spec-version: "1.1.0"
 ---
 
 # transparent-agent
@@ -37,4 +37,4 @@ Run it inside the folder you work in, or name that folder with `--workspace <fol
 
 Put no secrets in any of these texts: other programs show them.
 
-Without Python, follow the [specification](https://github.com/an-dr/transparent-agent/blob/v0.11.0/SPECIFICATION.md) by hand.
+Without Python, follow the [specification](https://github.com/an-dr/transparent-agent/blob/v1.1.0/SPECIFICATION.md) by hand.

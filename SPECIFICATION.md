@@ -1,6 +1,6 @@
 # Transparent Agent: specification
 
-**Version:** 0.11.0
+**Version:** 1.1.0
 
 The version follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A progress file carries its `format`: 1 for every version before 2.0.0, and the first number of the version from then on. Before 1.0.0 a release may change any part; from 1.0.0 a reader of format 1 understands every file written by a 1.x version.
 

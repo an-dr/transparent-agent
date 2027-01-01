@@ -1,6 +1,6 @@
 # Rules for a skill or workflow that reports by the standard
 
-The [specification](https://github.com/an-dr/transparent-agent/blob/v0.11.0/SPECIFICATION.md) is the authority; these rules sum up what a skill can get wrong. `transparent-agent` leads reporting: a workflow extends it with prose instructions and a schema rather than replacing it or overriding what these rules require.
+The [specification](https://github.com/an-dr/transparent-agent/blob/v1.1.0/SPECIFICATION.md) is the authority; these rules sum up what a skill can get wrong. `transparent-agent` leads reporting: a workflow extends it with prose instructions and a schema rather than replacing it or overriding what these rules require.
 
 ## For every skill that reports
 

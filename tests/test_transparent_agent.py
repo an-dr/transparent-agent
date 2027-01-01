@@ -804,7 +804,9 @@ class Version(unittest.TestCase):
         self.assertIn(f"## [{version}]", read("CHANGELOG.md"))
         skill = read(SCRIPT.parent.parent / "SKILL.md")
         self.assertIn(f'spec-version: "{version}"', skill)
-        self.assertIn(f"blob/v{version}/SPECIFICATION.md", skill)
+        rules = read(SCRIPT.parent.parent / "references/rules.md")
+        for text in (skill, rules):
+            self.assertIn(f"blob/v{version}/SPECIFICATION.md", text)
 
     def test_the_skill_its_plugin_and_the_changelog_name_the_same(self):
         spec_version = re.search(r"\*\*Version:\*\* (\S+)", read("SPECIFICATION.md")).group(1)
