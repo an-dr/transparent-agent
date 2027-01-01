@@ -2,13 +2,14 @@
 """Reports an AI agent's work in a folder, by the Transparent Agent standard.
 
 https://github.com/an-dr/transparent-agent/blob/main/README.md
-Needs Python 3.9 or later and nothing else.
+Needs Python 3.9 or later and nothing else; `flow` reads YAML with the PyYAML in vendor/.
 """
 
 import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -17,8 +18,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 FORMAT = 1
-SPEC_VERSION = "1.0.0"
-SKILL_VERSION = "1.1.0"
+SPEC_VERSION = "0.11.0"
+SKILL_VERSION = "2.1.0"
 STALE_AFTER = timedelta(minutes=30)
 # From this age on, a step that did not change is worth a word.
 SAME_STEP_AFTER = timedelta(minutes=15)
@@ -1063,6 +1064,477 @@ def extend(workspace, arguments):
     print(path)
 
 
+# Flows
+
+
+FLOW_SCHEMA = Path(__file__).resolve().parent.parent / "assets/flow.schema.json"
+GATE_SECONDS = 600
+
+
+def load_yaml(text):
+    """With the PyYAML that comes with this script, so nothing is installed."""
+    vendor = str(Path(__file__).resolve().parent / "vendor")
+    if vendor not in sys.path:
+        sys.path.insert(0, vendor)
+    import yaml
+
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise ValueError(" ".join(str(error).split())) from error
+
+
+def read_definition(path):
+    file = Path(path).resolve()
+    try:
+        definition = load_yaml(file.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as error:
+        raise Refused(f"the flow file {path} cannot be read: {error}") from error
+    problems = schema_problems(definition, json.loads(FLOW_SCHEMA.read_text(encoding="utf-8")))
+    problems = problems or list(wrong_names(definition))
+    if problems:
+        raise Refused(f"the flow file {path} is wrong: " + "; ".join(problems))
+    definition["folder"] = file.parent
+    definition["file"] = file
+    definition["by_name"] = {step["name"]: step for step in definition["steps"]}
+    return definition
+
+
+def wrong_names(definition):
+    """What a schema cannot say: that every step named somewhere is there."""
+    names = [step["name"] for step in definition["steps"]]
+    if not definition["flows"]:
+        yield "`flows` names no flow"
+    for name in sorted({name for name in names if names.count(name) > 1}):
+        yield f"two steps are named `{name}`"
+    for flow, entry in definition["flows"].items():
+        steps = entry.get("steps", names)
+        for name in steps:
+            if name not in names:
+                yield f"flow `{flow}` has the unknown step `{name}`"
+        for failed, target in entry.get("post_fail", {}).items():
+            if failed not in steps:
+                yield f"flow `{flow}`: post_fail names `{failed}`, which is none of its steps"
+            if target not in names:
+                yield f"flow `{flow}`: post_fail leads to the unknown step `{target}`"
+        for name in entry.get("approve", []):
+            if name not in steps:
+                yield f"flow `{flow}` approves `{name}`, which is none of its steps"
+    for step in definition["steps"]:
+        for name, target in step.get("exits", {}).items():
+            if target not in names:
+                yield f"step `{step['name']}`: exit `{name}` leads to the unknown step `{target}`"
+
+
+def flow_steps(definition, flow):
+    """The names of the steps of one flow, in order."""
+    return definition["flows"][flow].get("steps", list(definition["by_name"]))
+
+
+def off_path(definition, flow):
+    """The steps of a flow that only a failure leads to."""
+    path = flow_steps(definition, flow)
+    targets = definition["flows"][flow].get("post_fail", {}).values()
+    return [name for name in dict.fromkeys(targets) if name not in path]
+
+
+def flow_state(workspace, definition):
+    """The extension of the flow and its state in it, or None before the start."""
+    extension = read_extension(workspace, definition["name"]) or {}
+    state = extension.get("flow")
+    if state is None:
+        return extension, None
+    known = isinstance(state, dict) and state.get("name") in definition["flows"]
+    if not known or state.get("step") not in [*flow_steps(definition, state["name"]), *off_path(definition, state["name"])]:
+        raise Refused(
+            f"{extension_file(definition['name'])} does not fit this flow file. "
+            "Ask the user: repair it, or begin anew with `flow <file> start --replace`"
+        )
+    return extension, state
+
+
+def running_flow(workspace, arguments):
+    definition = read_definition(arguments.definition)
+    progress = running(workspace, arguments)
+    extension, state = flow_state(workspace, definition)
+    if state is None:
+        raise Refused("the flow has not started here; use `flow <file> start`")
+    return definition, progress, extension, state
+
+
+def flow_exits(definition, state):
+    """The named exits of the current step that lead to a step of this flow."""
+    steps = [*flow_steps(definition, state["name"]), *off_path(definition, state["name"])]
+    exits = definition["by_name"][state["step"]].get("exits", {})
+    return {name: target for name, target in exits.items() if target in steps}
+
+
+def next_step(definition, state):
+    """The step after the current one, or None at the last."""
+    steps = flow_steps(definition, state["name"])
+    if state["step"] not in steps:
+        return state["return"]
+    return dict(zip(steps, steps[1:])).get(state["step"])
+
+
+def awaits_approval(definition, state):
+    return state["step"] in definition["flows"][state["name"]].get("approve", []) and "approval" not in state
+
+
+def own_command(definition, command):
+    """The command for this system. A word that starts with ./ and names a
+    file beside the flow file means that file, not one in the workspace."""
+    if isinstance(command, dict):
+        system = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+        if system not in command:
+            raise Refused(f"a verify_cmd of the flow has no command for {system}: " + json.dumps(command))
+        command = command[system]
+
+    def resolve(match):
+        file = definition["folder"] / match.group(1)
+        if not file.exists():
+            return match.group(0)
+        path = file.as_posix()
+        return f'"{path}"' if os.name == "nt" else shlex.quote(path)
+
+    return re.sub(r"(?<!\S)\./(\S+)", resolve, command)
+
+
+class Failed(Refused):
+    """A command of verify_cmd ran and did not pass."""
+
+
+def run_gates(workspace, definition, state, commands):
+    """Runs each command in the workspace. It fails with what it printed, or
+    passes and may print a JSON object, which it gets back as `data` later."""
+    data = dict(state["data"])
+    for command in commands:
+        line = own_command(definition, command)
+        try:
+            done = subprocess.run(
+                line, shell=True, cwd=workspace, input=json.dumps({**state, "data": data}),
+                capture_output=True, encoding="utf-8", errors="replace", timeout=GATE_SECONDS,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise Refused(f"the gate `{line}` cannot run: {error}") from error
+        if done.returncode != 0:
+            said = (done.stdout + done.stderr).strip()[-2000:]
+            raise Failed(f"the gate `{line}` failed with exit code {done.returncode}: {said}")
+        try:
+            answer = json.loads(done.stdout.strip() or "{}")
+        except ValueError:
+            continue
+        if isinstance(answer, dict):
+            data.update(answer)
+    return data
+
+
+def flow_item(definition, state):
+    """The steps as a person sees them, for any reader of the standard."""
+    steps = list(flow_steps(definition, state["name"]))
+    if state["step"] not in steps:
+        # Shown where it happens: before the step it returns to.
+        steps.insert(steps.index(state["return"]), state["step"])
+    here = steps.index(state["step"])
+    shown = [{"name": name, "state": "done" if place < here else "current" if place == here else "next"} for place, name in enumerate(steps)]
+    if "finishedAt" in state:
+        shown = [{"name": name, "state": "done"} for name in steps]
+    return {"kind": "flow", "label": state["name"], "steps": shown}
+
+
+def result_items(state):
+    """What the agent said it produced, the latest for each step, for a person."""
+    latest = {entry["step"]: entry["text"] for entry in state["log"] if entry["event"] == "result"}
+    return [{"label": step, "text": text} for step, text in latest.items()]
+
+
+def refuse_no_plan(progress):
+    """A flow comes on top of the plan: a person must see what is done in this
+    work, not only the steps that every work goes through."""
+    if not any(part["state"] == "current" for part in progress.get("plan", [])):
+        raise Refused(
+            "the plan has no current part, so the user sees only the steps of the flow. Say what this work does next with "
+            "`update --plan \"<step>\" ...`, in steps of its own rather than the flow's; write what is not decided yet as `[TBD: ...]`"
+        )
+
+
+def is_tbd(part):
+    return part["name"].startswith("[TBD")
+
+
+def lay_route(definition, flow, progress):
+    """Writes the flow's route into the plan: what the agent then makes
+    specific. What is done stays. False when the flow declares no route."""
+    done = {part["name"] for part in progress.get("plan", []) if part["state"] == "done"}
+    route = [line for name in flow_steps(definition, flow) for line in definition["by_name"][name].get("plan", [])]
+    route = [line for line in dict.fromkeys(route) if line not in done]
+    if not route:
+        return False
+    before = current_step(progress)
+    set_plan(progress, route)
+    if current_step(progress) != before:
+        progress["stepSince"] = now_text()
+    return True
+
+
+def refuse_open_plan(progress, step):
+    """Nothing is built on a plan that still has a part to be decided."""
+    open_parts = [part["name"] for part in progress.get("plan", []) if part["state"] != "done" and is_tbd(part)]
+    if open_parts:
+        raise Refused(
+            f"`{step}` ends with a plan whose every part is known. Replace these with real steps, using `update --plan`: "
+            + "; ".join(open_parts)
+        )
+
+
+def plan_text(progress):
+    plan = (progress or {}).get("plan", [])
+    lines = ["Your plan is the route of this flow in the detail of this work. As soon as you know more, replace each [TBD] with real, small steps:"]
+    lines += [f"  {number}. [{part['state']}] {part['name']}" for number, part in enumerate(plan, 1)]
+    if any(part["state"] == "current" and is_tbd(part) for part in plan):
+        lines.append("The current part is still [TBD]: replace it with real steps before you work on it.")
+    return lines if plan else ["Plan: empty. Write one with `update --plan`."]
+
+
+def command_lines(definition, state, agent):
+    """The commands as they are typed, so that none has to be put together."""
+    script = f'python "{Path(__file__).resolve().as_posix()}"'
+    by = f'--agent "{agent}"' if agent else "--agent \"<your tool's name>\""
+    flow = f'{script} flow "{definition["file"].as_posix()}"'
+    lines = ["Commands:", f"  a plan part is finished: {script} update --next {by}"]
+    lines.append(f'  the plan changes (all parts that are left, current first): {script} update --plan "<step>" "<step>" {by}')
+    if awaits_approval(definition, state):
+        lines.append(f'  the user approved: {flow} approve "<their words>" {by}')
+    result = ' --result "<what you produced, and how you verified it>"' if "outcome" in definition["by_name"][state["step"]] else ""
+    lines.append(f"  this step is finished: {flow} go{result} {by}")
+    return lines
+
+
+def post_fail(definition, state):
+    """Where a failed verification of the current step leads, if anywhere."""
+    return definition["flows"][state["name"]].get("post_fail", {}).get(state["step"])
+
+
+def move(definition, state, target):
+    """To another step, remembering where an off-path one returns to."""
+    path = flow_steps(definition, state["name"])
+    if target in path:
+        state.pop("return", None)
+    elif state["step"] in path:
+        state["return"] = state["step"]
+    state["step"] = target
+    # An approval is for one visit of a step.
+    state.pop("approval", None)
+
+
+def fail(workspace, arguments, definition, progress, extension, state, why):
+    target = post_fail(definition, state)
+    step = state["step"]
+    log_flow(state, arguments, "failed", " ".join(why.split()))
+    move(definition, state, target)
+    write_flow(workspace, definition, progress, extension, state)
+    raise Refused(f"`{step}` failed: {why}\nYou are now in {target}.\n\n" + flow_text(definition, state, progress, arguments.agent))
+
+
+def flow_text(definition, state, progress, agent=None):
+    """What the agent reads: the current step alone, where it can go, and the
+    part of the plan it is at, which it keeps up to date beside the flow."""
+    exits = [f"`go {name}` -> {target}" for name, target in flow_exits(definition, state).items()]
+    if "finishedAt" in state:
+        return f"{definition['title']}, {state['name']}: finished. " + ("To reopen it: " + "; ".join(exits) if exits else "")
+    after = next_step(definition, state)
+    exits.insert(0, f"`go` -> {after}" if after else "`go` finishes the flow")
+    lines = [f"{definition['title']}, {state['name']}: step {state['step']}", "", definition["by_name"][state["step"]]["instruction"].strip(), ""]
+    here = definition["by_name"][state["step"]]
+    if "outcome" in here:
+        lines.append("Outcome, what must exist when this step is done: " + here["outcome"].strip())
+    if "verify_agent" in here:
+        lines.append("Verify before `go`: " + here["verify_agent"].strip())
+    if awaits_approval(definition, state):
+        lines.append("Before `go`: the user approves this step; record their words with `approve`.")
+    if here.get("verify_cmd"):
+        lines.append("`go` runs these gates itself and stops if one fails: " + "; ".join(own_command(definition, command) for command in here["verify_cmd"]))
+    lines.append("Exits: " + "; ".join(exits) + ". Take one before you do anything of a later step.")
+    target = post_fail(definition, state)
+    if target:
+        lines.append(f"A failed verification leads to {target}. When yours fails, run `go --failed \"<why>\"`.")
+    if definition["by_name"][state["step"]].get("complete_plan"):
+        lines.append("`go` is refused while a part of the plan is [TBD].")
+    lines += ["", *plan_text(progress), "", *command_lines(definition, state, agent)]
+    return "\n".join(lines)
+
+
+def log_flow(state, arguments, event, text):
+    state["log"].append({"at": now_text(), "agent": arguments.agent, "step": state["step"], "event": event, "text": text})
+
+
+def write_flow(workspace, definition, progress, extension, state):
+    name = definition["name"]
+    # Whoever goes on with a flow that was given up takes it up again.
+    state.pop("givenUpAt", None)
+    extension = {**extension, "title": definition["title"], "items": [flow_item(definition, state), *result_items(state)], "flow": state}
+    if definition.get("keep", False):
+        extension["keep"] = True
+    else:
+        # A kept one may be committed, which is for its owner to decide.
+        exclude_from_git(workspace, extension_file(name))
+    problems = extension_problems(name, extension)
+    if problems:
+        raise Refused(f"the extension {name} " + "; ".join(problems))
+    if name not in progress.get("extensions", []):
+        progress["extensions"] = [*progress.get("extensions", []), name]
+    # Before the progress file, so that a reader finds what its list names.
+    write_text(inside(workspace, extension_file(name)), json.dumps(extension, ensure_ascii=False, indent=2) + "\n")
+    write_progress(workspace, progress)
+
+
+def flow_show(workspace, arguments):
+    definition = read_definition(arguments.definition)
+    _, state = flow_state(workspace, definition)
+    if state is None:
+        print(f"The flow file is fine, and no flow has started here. Its flows: {', '.join(definition['flows'])}.")
+        return
+    print(flow_text(definition, state, read_progress(workspace)))
+    notes = [entry for entry in state["log"] if entry["event"] in ("note", "approve", "result")]
+    if notes:
+        print("\nNotes:")
+    for entry in notes:
+        print(f"- {entry['at']} {entry['step']}: " + {"approve": "the user approved: ", "result": "result: "}.get(entry["event"], "") + entry["text"])
+
+
+def flow_start(workspace, arguments):
+    definition = read_definition(arguments.definition)
+    progress = running(workspace, arguments)
+    names = list(definition["flows"])
+    flow = arguments.flow or (names[0] if len(names) == 1 else None)
+    if flow not in names:
+        raise Refused(f"say which flow with --flow: {', '.join(names)}")
+    routed = any("plan" in definition["by_name"][name] for name in flow_steps(definition, flow))
+    if not routed:
+        refuse_no_plan(progress)
+    extension, old = {}, None
+    try:
+        extension, old = flow_state(workspace, definition)
+    except Refused:
+        if not arguments.replace:
+            raise
+    unfinished = old is not None and "finishedAt" not in old and "givenUpAt" not in old
+    if unfinished and not arguments.replace:
+        raise Refused("an unfinished flow is here; go on with it, or ask the user before `start --replace`")
+    state = {"name": flow, "step": flow_steps(definition, flow)[0], "data": {}, "log": []}
+    state["data"] = run_gates(workspace, definition, state, definition["flows"][flow].get("verify_cmd", []))
+    if unfinished:
+        # Changed to another flow: what was noted still holds, but no approval does.
+        state["log"] = [entry for entry in old["log"] if entry["event"] == "note"]
+    lay_route(definition, flow, progress)
+    log_flow(state, arguments, "start", flow)
+    write_flow(workspace, definition, progress, extension, state)
+    print(flow_text(definition, state, progress, arguments.agent))
+
+
+def flow_go(workspace, arguments):
+    definition, progress, extension, state = running_flow(workspace, arguments)
+    step, target = state["step"], None
+    if progress["state"] == "waiting":
+        raise Refused("the work waits for the user; record the approval with `approve`, or run `update` once they answered")
+    if arguments.exit is not None:
+        exits = flow_exits(definition, state)
+        if arguments.exit not in exits:
+            raise Refused(f"`{step}` has no exit `{arguments.exit}` in this flow; exits: {', '.join(exits) or 'only `go`'}")
+        target = exits[arguments.exit]
+    else:
+        if "finishedAt" in state:
+            raise Refused(flow_text(definition, state, progress))
+        if arguments.failed is not None:
+            if not post_fail(definition, state):
+                raise Refused(f"`{step}` has no post_fail step in this flow; take an exit instead")
+            if not is_line(arguments.failed):
+                raise Refused("say in one line why it failed")
+            fail(workspace, arguments, definition, progress, extension, state, arguments.failed)
+        try:
+            data = run_gates(workspace, definition, state, definition["by_name"][step].get("verify_cmd", []))
+        except Failed as failure:
+            if not post_fail(definition, state):
+                raise
+            fail(workspace, arguments, definition, progress, extension, state, str(failure))
+        if awaits_approval(definition, state):
+            raise Refused(f"the user has not approved `{step}`; show them the result, then record their words with `approve`")
+        if definition["by_name"][step].get("complete_plan"):
+            refuse_open_plan(progress, step)
+        if "outcome" in definition["by_name"][step]:
+            if not is_line(arguments.result):
+                raise Refused(f"`{step}` has an outcome: say in one line what you produced, with `go --result \"...\"`")
+            log_flow(state, arguments, "result", arguments.result)
+        state["data"] = data
+        target = next_step(definition, state)
+    if target is not None:
+        refuse_no_plan(progress)
+    log_flow(state, arguments, "go", target or "finished")
+    state.pop("finishedAt", None)
+    if target is None:
+        state.pop("approval", None)
+        state["finishedAt"] = now_text()
+    else:
+        move(definition, state, target)
+    write_flow(workspace, definition, progress, extension, state)
+    print(flow_text(definition, state, progress, arguments.agent))
+
+
+def flow_approve(workspace, arguments):
+    definition, progress, extension, state = running_flow(workspace, arguments)
+    if "finishedAt" in state or not awaits_approval(definition, state):
+        raise Refused(f"`{state['step']}` waits for no approval; use `go`")
+    if not is_line(arguments.words):
+        raise Refused("give the user's own words, in one line")
+    # What the user approves must be complete.
+    run_gates(workspace, definition, state, definition["by_name"][state["step"]].get("verify_cmd", []))
+    state["approval"] = arguments.words
+    log_flow(state, arguments, "approve", arguments.words)
+    if progress["state"] == "waiting":
+        progress["state"] = "working"
+        progress.pop("waitingFor", None)
+        if current_step(progress) is not None:
+            progress["stepSince"] = now_text()
+    write_flow(workspace, definition, progress, extension, state)
+    print("Recorded. Go on with `go`.")
+
+
+def flow_note(workspace, arguments):
+    definition, progress, extension, state = running_flow(workspace, arguments)
+    if not all(is_line(text) for text in arguments.text):
+        raise Refused("each note must be one line")
+    for text in arguments.text:
+        log_flow(state, arguments, "note", text)
+    write_flow(workspace, definition, progress, extension, state)
+    print("Noted.")
+
+
+def unfinished_flows(workspace, progress):
+    """The extensions of this work whose flow has not come to its end."""
+    for name in progress.get("extensions", []):
+        try:
+            extension = read_extension(workspace, name)
+        except Refused:
+            continue
+        state = (extension or {}).get("flow")
+        if isinstance(state, dict) and "finishedAt" not in state and "givenUpAt" not in state:
+            yield name, extension
+
+
+def give_up_flow(workspace, name, extension):
+    """Leaves no current step behind, and never says that the flow was finished."""
+    extension["flow"]["givenUpAt"] = now_text()
+    for item in extension.get("items", []):
+        for step in item.get("steps", []) if isinstance(item, dict) else []:
+            if step["state"] == "current":
+                step.update(state="next")
+                step.pop("status", None)
+    write_text(inside(workspace, extension_file(name)), json.dumps(extension, ensure_ascii=False, indent=2) + "\n")
+
+
+# What the agent says about its work
+
+
 def decide(workspace, arguments):
     progress = running(workspace, arguments)
     if not arguments.decision and not arguments.replace:
@@ -1134,7 +1606,15 @@ def finish(workspace, arguments):
             f"the plan is not done; left: {'; '.join(left)}. Do these parts, or drop what is not needed "
             "with `update --plan`. Work that is given up ends with `finish --unfinished`"
         )
+    flows = list(unfinished_flows(workspace, progress)) if progress["state"] != "finished" else []
+    if flows and not arguments.unfinished:
+        raise Refused(
+            f"the flow of {flows[0][0]} is not finished; go on with `flow`. "
+            "Work that is given up ends with `finish --unfinished`"
+        )
     remove_section(workspace)
+    for name, extension in flows:
+        give_up_flow(workspace, name, extension)
     if progress["state"] != "finished":
         sign(progress, arguments)
         progress["state"] = "finished"
@@ -1300,7 +1780,7 @@ def parse(arguments):
     commands = parser.add_subparsers(dest="command", required=True)
 
     def add(run, text, *parents):
-        command = commands.add_parser(run.__name__.replace("_", "-"), help=text, parents=[common, *parents])
+        command = commands.add_parser("flow" if run is flow_show else run.__name__.replace("_", "-"), help=text, parents=[common, *parents])
         command.set_defaults(run=run)
         return command
 
@@ -1329,6 +1809,29 @@ def parse(arguments):
     command.add_argument("--items", nargs="*", metavar="LINE", help="the lines under it")
     command.add_argument("--labelled", nargs=2, action="append", metavar=("LABEL", "LINE"), help="a line under a label; repeat it for more")
     command.add_argument("--items-json", metavar="JSON", help="JSON array of items (plain lines, labelled, flow, or progress)")
+    command = add(flow_show, "go through a flow that a YAML file defines; alone, show the current step")
+    command.add_argument("definition", help="the YAML file of the flow")
+    actions = command.add_subparsers(dest="action", metavar="ACTION")
+    # Without a default, which would take the place of a value given before the action.
+    writes = argparse.ArgumentParser(add_help=False, argument_default=argparse.SUPPRESS)
+    writes.add_argument("--workspace", metavar="FOLDER", help="the folder the work is in")
+
+    def act(run, text):
+        action = actions.add_parser(run.__name__.removeprefix("flow_"), help=text, parents=[writes, name])
+        action.set_defaults(run=run)
+        return action
+
+    action = act(flow_start, "begin the flow in the work that runs")
+    action.add_argument("--flow", metavar="NAME", help="which flow, when the file has more than one")
+    action.add_argument("--replace", action="store_true", help="take the place of an unfinished flow, once the user agrees; its notes stay")
+    action = act(flow_go, "go to the next step, or by another exit")
+    action.add_argument("exit", nargs="?", help="the exit to take, as the step names it")
+    action.add_argument("--result", metavar="LINE", help="what this step produced; required when it has an outcome")
+    action.add_argument("--failed", metavar="WHY", help="your verification failed: go to the post_fail step")
+    action = act(flow_approve, "record that the user approved this step")
+    action.add_argument("words", help="the user's own words")
+    action = act(flow_note, "write down what must not be lost")
+    action.add_argument("text", nargs="+")
     command = add(decide, "say what you chose that the person may object to", name)
     command.add_argument("decision", nargs="*")
     command.add_argument("--replace", action="store_true", help="these take the place of all before")
@@ -1357,7 +1860,7 @@ def main(arguments):
     try:
         # Without the recorded name, which another agent would only copy.
         if "agent" in given and not is_line(given.agent):
-            raise Refused(f"say who you are: add --agent \"<your tool's name>\" to `{given.command}`")
+            raise Refused(f"say who you are: add --agent \"<your tool's name>\" to `{given.command}{' ' + given.action if getattr(given, 'action', None) else ''}`")
         given.run(find_workspace(given.workspace), given)
     except (Refused, OSError) as problem:
         print(f"transparent-agent: {problem}", file=sys.stderr)

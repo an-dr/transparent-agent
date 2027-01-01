@@ -16,26 +16,27 @@ It works in any folder — a code repository or a plain directory — and with a
 - **Accountable decisions and handovers** — Every write carries the running tool's name (`--agent`), and `decisions` records only choices and assumptions the agent made without you — never buried under your own answers.
 - **Readable history across sessions** — Finished, stale, and replaced tasks move to `.transparent-agent/history/` instead of being overwritten, so people and future agents can inspect past plans and decisions (`history`, `status --record <name>`) or resume them (`take-over --record <name>`).
 - **Schema-validated extensions** — Any workflow skill can add its own stages, counters, or structured state by shipping a JSON Schema and submitting updates through `transparent-agent` — no custom reporting scripts required.
+- **Workflows as data** — A skill can define its workflow in [one YAML file](plugins/transparent-agent/skills/transparent-agent/references/flows.md): steps with instructions, approvals, and gates. The agent gets one step at a time and cannot skip an approval.
 
 ## What is recorded
 
 While work runs, the agent keeps `.transparent-agent/progress.json` current:
 
-| Field                                  | Example                                                                            |
-| -------------------------------------- | ---------------------------------------------------------------------------------- |
-| What the work is                       | Add colorful ANSI output to the logger                                             |
-| When it is done                        | Log levels render in color on TTYs, honor `NO_COLOR`, and pass the formatter suite |
-| The concrete plan and current step     | Design color API ✓, **Implement ANSI formatter** `[Implementation]`, Add tests     |
-| What happens right now                 | Wiring level-to-color mapping in `formatter.py`                                    |
-| **What waits on you**                  | Should `WARNING` use yellow or orange on 256-color terminals?                      |
-| What the agent chose or assumed alone  | Disabled color automatically when stdout is piped, so log files stay plain text    |
-| When, and which agent, decided         | 2026-12-15 16:30, Claude Code                                                      |
+| Field                                 | Example                                                                            |
+| ------------------------------------- | ---------------------------------------------------------------------------------- |
+| What the work is                      | Add colorful ANSI output to the logger                                             |
+| When it is done                       | Log levels render in color on TTYs, honor `NO_COLOR`, and pass the formatter suite |
+| The concrete plan and current step    | Design color API ✓, **Implement ANSI formatter** `[Implementation]`, Add tests     |
+| What happens right now                | Wiring level-to-color mapping in `formatter.py`                                    |
+| **What waits on you**                 | Should `WARNING` use yellow or orange on 256-color terminals?                      |
+| What the agent chose or assumed alone | Disabled color automatically when stdout is piped, so log files stay plain text    |
+| When, and which agent, decided        | 2026-12-15 16:30, Claude Code                                                      |
 
 Only `format`, `task`, `state`, and `updatedAt` are required. While work runs, the agent also adds a temporary reminder section to `AGENTS.md` (removed automatically on `finish`) so summarized sessions and other agents opening the folder immediately see what is in progress. Finished records stay on disk until you agree to clear them.
 
 ## Quick start
 
-You need Python 3.9 or later and an AI agent that loads skills.
+You need Python 3.9 or later and an AI agent that loads skills. That is also enough for workflows [written as a flow](plugins/transparent-agent/skills/transparent-agent/references/flows.md).
 
 1. **Install the skill:** copy `plugins/transparent-agent/skills/transparent-agent/` into your agent's skills directory (for example `~/.claude/skills/` for Claude Code), and add one line to the instructions it always loads (`AGENTS.md` or `CLAUDE.md`):
 
@@ -55,15 +56,16 @@ You need Python 3.9 or later and an AI agent that loads skills.
 
 ## Resources
 
-| To                                            | Take                                                                                                                                                                                 |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| teach an agent the standard                   | [plugins/transparent-agent/](plugins/transparent-agent/plugin.json), an [Agent Plugins](https://agent-plugins.org/) package with the skill and script                                |
-| show progress in your application             | [what a reader does](SPECIFICATION.md#what-a-reader-does), with [open-progress.py](plugins/transparent-agent/skills/transparent-agent/assets/open-progress.py) as a reference reader |
-| validate files you read or write              | JSON Schemas for [the progress file](schema/progress.schema.json) and [an extension](schema/extension.schema.json)                                                                   |
-| extend it from another skill or workflow      | [extension principles and guide](plugins/transparent-agent/skills/transparent-agent/references/extensions.md), with a prose example and schema                                       |
-| check whether a skill contradicts the standard | ask your agent *"does this skill contradict transparent-agent?"* — it follows [review-skill.md](plugins/transparent-agent/skills/transparent-agent/references/review-skill.md)      |
-| look up every rule and field                  | [SPECIFICATION.md](SPECIFICATION.md)                                                                                                                                                 |
-| contribute or change the standard             | [CONTRIBUTING.md](CONTRIBUTING.md)                                                                                                                                                   |
+| To                                             | Take                                                                                                                                                                                                      |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| teach an agent the standard                    | [plugins/transparent-agent/](plugins/transparent-agent/plugin.json), an [Agent Plugins](https://agent-plugins.org/) package with the skill and script                                                     |
+| show progress in your application              | [what a reader does](SPECIFICATION.md#what-a-reader-does), with [open-progress.py](plugins/transparent-agent/skills/transparent-agent/assets/open-progress.py) as a reference reader                      |
+| validate files you read or write               | JSON Schemas for [the progress file](schema/progress.schema.json), [an extension](schema/extension.schema.json), and [a flow](plugins/transparent-agent/skills/transparent-agent/assets/flow.schema.json) |
+| write a workflow as a flow file                | [Flows](SPECIFICATION.md#flows) in the specification, with a full example                                                                                                                                 |
+| extend it from another skill or workflow       | [extension principles and guide](plugins/transparent-agent/skills/transparent-agent/references/extensions.md), with a prose example and schema                                                            |
+| check whether a skill contradicts the standard | ask your agent *"does this skill contradict transparent-agent?"* — it follows [review-skill.md](plugins/transparent-agent/skills/transparent-agent/references/review-skill.md)                            |
+| look up every rule and field                   | [SPECIFICATION.md](SPECIFICATION.md)                                                                                                                                                                      |
+| contribute or change the standard              | [CONTRIBUTING.md](CONTRIBUTING.md)                                                                                                                                                                        |
 
 ## Keep the temporary section out of Git
 

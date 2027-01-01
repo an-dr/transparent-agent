@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/an-dr/transparent-agent/main/plugins/transparent-agent/skills/transparent-agent/assets/flow.schema.json",
+  "title": "Transparent Agent flow",
+  "description": "A workflow as a YAML file: the flows, and the steps they go through.",
+  "type": "object",
+  "required": [
+    "name",
+    "title",
+    "flows",
+    "steps"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "description": "Names the state file, progress.<name>.json, in lowercase letters, digits, and hyphens.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "title": {
+      "description": "A heading for a person.",
+      "$ref": "#/$defs/line"
+    },
+    "keep": {
+      "description": "Whether the state outlives the work.",
+      "type": "boolean"
+    },
+    "flows": {
+      "description": "One table for each flow, by its name.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/flow"
+      }
+    },
+    "steps": {
+      "description": "Every step, each used by one flow or more.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    }
+  },
+  "$defs": {
+    "flow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "description": "Its steps, in order. All of the file when left out.",
+          "$ref": "#/$defs/names"
+        },
+        "approve": {
+          "description": "The steps whose result the user approves.",
+          "$ref": "#/$defs/names"
+        },
+        "verify_cmd": {
+          "description": "Commands that must pass before it starts.",
+          "$ref": "#/$defs/commands"
+        },
+        "post_fail": {
+          "description": "Where a failed verification of a step leads. A target that is none of the flow's steps returns to the failed one.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/line"
+          }
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "name",
+        "instruction"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/line"
+        },
+        "instruction": {
+          "description": "What the agent does in this step.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "plan": {
+          "description": "What this step adds to the plan when the flow starts; `[TBD: ...]` for what is not known yet.",
+          "$ref": "#/$defs/names"
+        },
+        "complete_plan": {
+          "description": "Whether `go` waits until no part of the plan is TBD.",
+          "type": "boolean"
+        },
+        "exits": {
+          "description": "Other ways out: the name of each, and the step it leads to.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "outcome": {
+          "description": "What must exist when the step is done. `go` then needs --result.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "verify_cmd": {
+          "description": "Commands run before the next step; each must exit with 0.",
+          "$ref": "#/$defs/commands"
+        },
+        "verify_agent": {
+          "description": "How the agent confirms the outcome.",
+          "type": "string",
+          "pattern": "\\S"
+        }
+      }
+    },
+    "names": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/line"
+      }
+    },
+    "line": {
+      "type": "string",
+      "pattern": "^[^\\n]*\\S[^\\n]*$"
+    },
+    "commands": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/line"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "linux": {
+                "$ref": "#/$defs/line"
+              },
+              "windows": {
+                "$ref": "#/$defs/line"
+              },
+              "macos": {
+                "$ref": "#/$defs/line"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
